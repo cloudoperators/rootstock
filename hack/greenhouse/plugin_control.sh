@@ -88,9 +88,9 @@ main() {
     # Lowercase ${USER} so a mixed-case login (e.g. "I503834") is still valid.
     local user_lc
     user_lc="$(printf '%s' "${USER}" | tr '[:upper:]' '[:lower:]')"
-    SNMP_CONFIG_FILE="${SNMP_CONFIG_FILE:-tmp/files/snmp.yml}"
+    SNMP_CONFIG_FILE="${SNMP_CONFIG_FILE:-files/snmp.yaml}"
     VERSION="${VERSION:-0.0.0-dev-${user_lc}}"
-    READY_TIMEOUT="${READY_TIMEOUT:-30}"
+    READY_TIMEOUT="${READY_TIMEOUT:-300}"
     POLL_INTERVAL="${POLL_INTERVAL:-5}"
     BUILD_PLATFORM="${BUILD_PLATFORM:-linux/arm64}"
     DEBUG="${DEBUG:-false}"
@@ -181,14 +181,14 @@ Commands:
 Options:
   --with-plugin                 (create only) Run the full E2E described above.
   --snmp-config-file FILE       SNMP config file path relative to chart dir
-                                (env: SNMP_CONFIG_FILE, default: tmp/files/snmp.yml)
+                                (env: SNMP_CONFIG_FILE, default: files/snmp.yaml)
   --version VERSION             version used for both the rootstock image tag
                                 (ghcr.io/cloudoperators/rootstock:VERSION) and
                                 the deployed Helm chart version; must be valid
                                 SemVer (Helm requirement)
                                 (env: VERSION, default: 0.0.0-dev-\$USER)
   --ready-timeout SECONDS       timeout waiting for resources to become Ready
-                                (env: READY_TIMEOUT, default: 30)
+                                (env: READY_TIMEOUT, default: 300)
   --poll-interval SECONDS       polling interval for Ready checks
                                 (env: POLL_INTERVAL, default: 5)
   --build-platform PLATFORM     target platform for OCI image re-publishing

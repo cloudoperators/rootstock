@@ -5,6 +5,14 @@
 # This file defines SNMP modules for monitoring network devices
 # See: https://github.com/prometheus/snmp_exporter/tree/main/generator
 
+auths:
+  public_v2:
+    community: public
+    security_level: noAuthNoPriv
+    auth_protocol: MD5
+    priv_protocol: DES
+    version: 2
+
 modules:
   # Basic network interface monitoring
   if_mib:

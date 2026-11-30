@@ -79,7 +79,8 @@ See [`values.yaml`](./values.yaml) for the full list. Key options:
 | `rootstock.scrape.timeout`         | `30s`                              | Upstream Redfish scrape timeout.               |
 | `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                              |
 | `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.   |
-| `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter sidecar.              |
+| `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter as a separate deployment. |
+| `snmpExporter.replicaCount`        | `1`                                | Number of SNMP exporter replicas.              |
 
 ## Endpoints
 
@@ -87,17 +88,18 @@ rootstock serves `/healthz`, `/ready`, `/metrics`, and the multi-target
 `/probe?target=<redfish-url>&labels=<pdu_id>` on `rootstock.port` (default
 9220).
 
-## SNMP exporter sidecar (optional)
+## SNMP exporter (optional separate deployment)
 
-When `snmpExporter.enabled=true`, a Prometheus SNMP exporter runs as a sidecar
-on port `9116`, serving `/snmp?target=<device>&module=<module>`. It is **not**
-exposed via the Service — reach it via pod IP or `kubectl port-forward`:
+When `snmpExporter.enabled=true`, a Prometheus SNMP exporter is deployed as a
+**separate deployment** on port `9116`, serving `/snmp?target=<device>&module=<module>`.
+It has its own Service at `<release-name>-snmp-exporter:9116`:
 
 ```bash
-kubectl port-forward -n rootstock deployment/rootstock 9116:9116
+# Access via the Service
+kubectl port-forward -n rootstock svc/rootstock-snmp-exporter 9116:9116
 curl "http://localhost:9116/snmp?target=192.168.1.1&module=if_mib"
 ```
 
-Configure it inline under `snmpExporter.config` (an `snmp.yml` with a `modules`
+Configure it inline under `snmpExporter.config` (an `snmp.yaml` with a `modules`
 wrapper), or point `snmpExporter.configFile` at a file in the chart directory
-(see `files/snmp.yml` and `files/README.md`).
+(see `files/snmp.yaml` and `files/README.md`).

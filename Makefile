@@ -42,7 +42,7 @@ MOCKUP_CONTAINER := redfish-mockup
 				generate generate-changelog generate-version \
 				get-version test-changelog \
 				automerge-check \
-				greenhouse-create greenhouse-start-plugin greenhouse-delete \
+				greenhouse-create greenhouse-plugin greenhouse-plugin-delete greenhouse-plugin-full greenhouse-plugin-with-snmp greenhouse-up greenhouse-delete \
 				help
 
 # Build
@@ -194,22 +194,28 @@ kind-%: ## Execute command $* for the kind cluster - commands: [create, delete, 
 # Local Greenhouse-in-kind environment
 # Requires: docker, kind, kubectl, helm, yq, go, git, jq
 #
-# greenhouse-create:       bootstrap admin+remote clusters, zot registry, demo org
-# greenhouse-plugin: 			 package+push chart, apply PluginDefinition, assert READY
-# greenhouse-delete:       delete clusters, registry, and workdir
+# greenhouse-create:              bootstrap admin+remote clusters, zot registry, demo org
+# greenhouse-plugin:              package+push chart, apply PluginDefinition, assert READY
+# greenhouse-plugin-full:         full deployment with SNMP exporter enabled
+# greenhouse-plugin-with-snmp:    alias for greenhouse-plugin-full
+# greenhouse-delete:              delete clusters, registry, and workdir
 # ---------------------------------------------------------------------------
 
 greenhouse-create: ## Bootstrap a local Greenhouse-in-kind environment
 	@hack/greenhouse/control.sh create
 
-greenhouse-plugin: ## Start the rootstock Plugin in Greenhouse dev env
+greenhouse-plugin: ## Start the rootstock PluginDefinition (no deployment)
 	@hack/greenhouse/plugin_control.sh create
 
 greenhouse-plugin-delete: ## Delete the rootstock Plugin in Greenhouse dev env
 	@hack/greenhouse/plugin_control.sh delete
 
-greenhouse-plugin-full: ## Start the rootstock Plugin with full deployment verification
+greenhouse-plugin-full: ## Deploy rootstock Plugin with SNMP exporter (full E2E)
 	@hack/greenhouse/plugin_control.sh create --with-plugin
+
+greenhouse-plugin-with-snmp: greenhouse-plugin-full ## Alias: Deploy rootstock with SNMP exporter
+
+greenhouse-up: greenhouse-create greenhouse-plugin-full ## Bootstrap Greenhouse and deploy rootstock with SNMP
 
 greenhouse-delete: ## Tear down the local Greenhouse-in-kind environment
 	@hack/greenhouse/control.sh delete

@@ -148,16 +148,27 @@ affinity: {}
 global:
   greenhouse: {}
 
-# SNMP Exporter configuration (sidecar container)
+# SNMP Exporter configuration (separate deployment)
 # This is an optional component. When enabled, it deploys the Prometheus SNMP
-# exporter as a sidecar container alongside rootstock for monitoring network devices via SNMP.
+# exporter as a separate deployment for monitoring network devices via SNMP.
 snmpExporter:
-  # Enable/disable the SNMP exporter sidecar container
+  # Enable/disable the SNMP exporter deployment
   enabled: false
+
+  # Number of replicas for the SNMP exporter deployment
+  replicaCount: 1
+
+  # Pod annotations for the SNMP exporter
+  podAnnotations: {}
+
+  # Pod labels for the SNMP exporter
+  podLabels: {}
 
   # Service configuration
   service:
     port: 9116
+    type: ClusterIP
+    annotations: {}
 
   # Image configuration
   image:
@@ -165,7 +176,7 @@ snmpExporter:
     tag: v0.31.0
     pullPolicy: IfNotPresent
 
-  # Resources for the sidecar container
+  # Resources for the container
   resources:
     requests:
       cpu: 50m
@@ -174,7 +185,7 @@ snmpExporter:
       cpu: 200m
       memory: 128Mi
 
-  # Security context for the sidecar container
+  # Security context for the container
   securityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
@@ -184,10 +195,19 @@ snmpExporter:
       drop:
         - ALL
 
+  # Node selector for the SNMP exporter deployment
+  nodeSelector: {}
+
+  # Affinity rules for the SNMP exporter deployment
+  affinity: {}
+
+  # Tolerations for the SNMP exporter deployment
+  tolerations: []
+
   # SNMP exporter configuration
   # Option 1: Use a local file (recommended for complex configs)
-  # Uncomment to use files/snmp.yml instead of inline config
-  # configFile: "files/snmp.yml"
+  # Uncomment to use files/snmp.yaml instead of inline config
+  # configFile: "files/snmp.yaml"
 
   # Option 2: Inline configuration (default)
   # The default config includes common MIBs (if_mib, etc.)
