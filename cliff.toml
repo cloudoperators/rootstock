@@ -58,30 +58,30 @@ body = """
 {%- if group_commits | length > 0 %}
 ### {{ group_name }}
 {%- set_global prev_date = "" -%}
-{% for commit in group_commits %}
+{%- for commit in group_commits %}
 {%- set fp_num = commit.footers | default(value=[]) | filter(attribute="token", value="PR-Number") | first -%}
 {%- set fp_url = commit.footers | default(value=[]) | filter(attribute="token", value="PR-Url") | first -%}
 {%- set fp_author = commit.footers | default(value=[]) | filter(attribute="token", value="PR-Author") | first -%}
 {%- set commit_date = commit.committer.timestamp | default(value=0) | date(format="%d-%m-%Y") -%}
-{# Emit a top-level date list item whenever the date changes, then nest the #}
-{# commits of that date as a sublist. Commits are already in oldest-first #}
-{# order, so entries are appended under their date. prev_date is carried #}
-{# across iterations via set_global (loop.previtem is unreliable on a #}
-{# filtered array in this git-cliff/Tera version). #}
+{#- Emit a top-level date list item whenever the date changes, then nest the -#}
+{#- commits of that date as a sublist. Commits are already in oldest-first -#}
+{#- order, so entries are appended under their date. prev_date is carried -#}
+{#- across iterations via set_global (loop.previtem is unreliable on a -#}
+{#- filtered array in this git-cliff/Tera version). -#}
 {%- if prev_date != commit_date %}
 - {{ commit_date }}
 {%- endif -%}
 {%- set_global prev_date = commit_date %}
   - {% if commit.breaking %}❗ BREAKING {% endif %}\
-{% if commit.scope %}{{ commit.scope }}: {% endif %}\
+{%- if commit.scope %}{{ commit.scope }}: {% endif %}\
 {{ commit.message | upper_first | trim }}\
-{% if commit.remote.pr_number and commit.remote.pr_url %} [#{{ commit.remote.pr_number }}]({{ commit.remote.pr_url }})\
-{% elif fp_num and fp_url %} [#{{ fp_num.value }}]({{ fp_url.value }})\
-{% endif %}\
-{% if diff_url %} ([diff]({{ diff_url }})) {% endif %}\
-{% if commit.remote.username %} by [@{{ commit.remote.username }}](https://github.com/{{ commit.remote.username }})\
-{% elif fp_author %} by [@{{ fp_author.value }}](https://github.com/{{ fp_author.value }}){% endif %}
-{% endfor %}
+{%- if commit.remote.pr_number and commit.remote.pr_url %} [#{{ commit.remote.pr_number }}]({{ commit.remote.pr_url }})\
+{%- elif fp_num and fp_url %} [#{{ fp_num.value }}]({{ fp_url.value }})\
+{%- endif %}\
+{%- if diff_url %} ([diff]({{ diff_url }})) {% endif %}\
+{%- if commit.remote.username %} by [@{{ commit.remote.username }}](https://github.com/{{ commit.remote.username }})\
+{%- elif fp_author %} by [@{{ fp_author.value }}](https://github.com/{{ fp_author.value }}){% endif %}
+{%- endfor %}
 {%- endif %}
 {% endfor %}
 """
