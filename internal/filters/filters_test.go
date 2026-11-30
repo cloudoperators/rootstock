@@ -4,7 +4,6 @@
 package filters
 
 import (
-	"os"
 	"sort"
 	"sync"
 	"testing"
@@ -16,48 +15,81 @@ import (
 func TestUpdate(t *testing.T) {
 	tests := []struct {
 		name          string
-		filterContent []byte
+		filterContent []string
 		wantErr       string
-		wantProtocol  protocol
-		wantManuf     string
+		want          []filterFile
+		// wantFull asserts filterConfig deep-equals the corresponding want
+		// entry after each Update. When false, only the presence of each want
+		// entry's protocol/manufacturer keys is checked (used for the large
+		// example file whose full content is impractical to inline).
+		wantFull bool
 	}{
 		{
 			name:          "parses the example filter.yaml",
-			filterContent: loadFilterContent(t),
-			wantProtocol:  Redfish,
-			wantManuf:     "Panduit",
+			filterContent: []string{exampleFilterContent},
+			want:          []filterFile{{Filters: filters{Redfish: {"Panduit": {}}}}},
+		},
+		{
+			name:          "parses multiple manufacturers",
+			filterContent: []string{filterContentMultiManuf},
+			want:          []filterFile{wantMultiManuf},
+			wantFull:      true,
+		},
+		{
+			name:          "reloads filters replacing previous content",
+			filterContent: []string{filterContentA, filterContentB},
+			want:          []filterFile{wantFilterA, wantFilterB},
+			wantFull:      true,
 		},
 		{
 			name:          "returns error on invalid yaml",
-			filterContent: []byte("filters: [this is not valid"),
+			filterContent: []string{"filters: [this is not valid"},
 			wantErr:       "parsing filter content error",
+		},
+		{
+			name:          "returns error when validateFilters fails",
+			filterContent: []string{filterContentDuplicateRule},
+			wantErr:       "duplicate rule",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := Update(tt.filterContent)
+			for i, content := range tt.filterContent {
+				err := Update([]byte(content))
 
-			if tt.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tt.wantErr)
+				if tt.wantErr != "" {
+					require.Error(t, err)
+					assert.Contains(t, err.Error(), tt.wantErr)
 
-				return
+					return
+				}
+
+				require.NoError(t, err)
+
+				if tt.wantFull {
+					assert.Equal(t, tt.want[i], filterConfig)
+
+					continue
+				}
+
+				for wantProtocol, wantManufacturers := range tt.want[i].Filters {
+					manufacturers, ok := filterConfig.Filters[wantProtocol]
+					require.True(t, ok, "expected protocol %q to be parsed", wantProtocol)
+
+					for wantManuf := range wantManufacturers {
+						_, ok = manufacturers[wantManuf]
+						assert.True(t, ok, "expected manufacturer %q to be parsed", wantManuf)
+					}
+				}
 			}
-
-			require.NoError(t, err)
-
-			manufacturers, ok := filterConfig.Filters[tt.wantProtocol]
-			require.True(t, ok, "expected protocol %q to be parsed", tt.wantProtocol)
-
-			_, ok = manufacturers[tt.wantManuf]
-			assert.True(t, ok, "expected manufacturer %q to be parsed", tt.wantManuf)
 		})
 	}
 }
 
 func TestGetRoutes(t *testing.T) {
-	require.NoError(t, Update(loadFilterContent(t)))
+	// filter content for all cases in this test
+	require.NoError(t, Update([]byte(exampleFilterContent)))
 
 	tests := []struct {
 		name         string
@@ -115,24 +147,21 @@ func TestGetRoutes(t *testing.T) {
 }
 
 func TestGetRules(t *testing.T) {
-	require.NoError(t, Update(loadFilterContent(t)))
+	// filter content for all cases in this test
+	require.NoError(t, Update([]byte(exampleFilterContent)))
 
 	tests := []struct {
-		name            string
-		protocol        protocol
-		manufacturer    string
-		wantRouteCounts map[string]int
-		wantErr         string
+		name         string
+		protocol     protocol
+		manufacturer string
+		want         map[string]map[ID]Rule
+		wantErr      string
 	}{
 		{
 			name:         "returns rules keyed by route for redfish/Panduit",
 			protocol:     Redfish,
 			manufacturer: "Panduit",
-			wantRouteCounts: map[string]int{
-				"/redfish/v1/PowerEquipment/RackPDUs/#/Metrics":    5,
-				"/redfish/v1/PowerEquipment/RackPDUs/#/Mains/#":    1,
-				"/redfish/v1/PowerEquipment/RackPDUs/#/Branches/#": 4,
-			},
+			want:         wantExampleRedfishPanduitRules,
 		},
 		{
 			name:         "returns error for protocol without filters",
@@ -154,62 +183,70 @@ func TestGetRules(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			require.Len(t, rules, len(tt.wantRouteCounts))
-
-			for route, count := range tt.wantRouteCounts {
-				assert.Len(t, rules[route], count, "route %q", route)
-			}
+			assert.Equal(t, tt.want, rules)
 		})
 	}
 }
 
 func TestGetRule(t *testing.T) {
-	require.NoError(t, Update(loadFilterContent(t)))
+	require.NoError(t, Update([]byte(exampleFilterContent)))
 
 	tests := []struct {
 		name         string
 		protocol     protocol
 		manufacturer string
-		rule         string
-		wantValue    string
-		wantType     string
+		ruleID       ID
+		want         Rule
 		wantErr      string
 	}{
 		{
 			name:         "returns matching rule by key",
 			protocol:     Redfish,
 			manufacturer: "Panduit",
-			rule:         "power_factor",
-			wantValue:    ".PowerWatts.PowerFactor",
-			wantType:     "gauge",
+			want: Rule{
+				Key:    "power_factor",
+				Value:  ".PowerWatts.PowerFactor",
+				Type:   "gauge",
+				Help:   "PDU power factor",
+				Labels: exampleRuleLabels(metricsRoute, nil),
+			},
 		},
 		{
 			name:         "resolves YAML alias labels",
 			protocol:     Redfish,
 			manufacturer: "Panduit",
-			rule:         "frequency_hz",
-			wantValue:    ".FrequencyHz.Reading",
-			wantType:     "gauge",
+			want: Rule{
+				Key:    "frequency_hz",
+				Value:  ".FrequencyHz.Reading",
+				Type:   "gauge",
+				Help:   "Mains input frequency in hertz",
+				Labels: exampleRuleLabels(mainsRoute, map[string]string{"health": ".Status.Health"}),
+			},
 		},
 		{
 			name:         "returns error for unknown rule",
 			protocol:     Redfish,
 			manufacturer: "Panduit",
-			rule:         "does_not_exist",
+			ruleID:       "does_not_exist",
 			wantErr:      "unknown rule",
 		},
 		{
 			name:         "returns error for unknown manufacturer",
 			protocol:     Redfish,
 			manufacturer: "Unknown",
-			rule:         "power_factor",
+			ruleID:       "irrelevant",
 			wantErr:      "unknown manufacturer",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rule, err := GetRule(tt.protocol, tt.manufacturer, tt.rule)
+			id := RuleID(tt.want.Key, tt.want.Labels)
+			if tt.ruleID != "" {
+				id = tt.ruleID
+			}
+
+			rule, err := GetRule(tt.protocol, tt.manufacturer, id)
 
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -219,31 +256,24 @@ func TestGetRule(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.rule, rule.Key)
-			assert.Equal(t, tt.wantValue, rule.Value)
-			assert.Equal(t, tt.wantType, rule.Type)
-			assert.NotEmpty(t, rule.Labels, "common ID labels should be resolved via YAML alias")
-			assert.Equal(t, `."@odata.id"`, rule.Labels["uri"])
-			assert.Equal(t, ".Id", rule.Labels["id"])
-			// Origin labels are injected by Update.
-			assert.Equal(t, string(Redfish), rule.Labels[LabelProtocol])
-			assert.Equal(t, "Panduit", rule.Labels[LabelManufacturer])
-			assert.NotEmpty(t, rule.Labels[LabelRoute])
+			assert.Equal(t, tt.want, rule)
 		})
 	}
 }
 
-func TestValidateFilters(t *testing.T) {
+func TestBuildFilterFile(t *testing.T) {
+	t.Parallel()
+
 	const route = "/redfish/v1/PowerEquipment/RackPDUs/#/Metrics"
 
 	tests := []struct {
 		name    string
-		file    filterFile
+		raw     rawFilterFile
 		wantErr string
 	}{
 		{
 			name: "unique (key, labels) within a route passes",
-			file: filterFile{Filters: filters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{route: {
 						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
@@ -254,7 +284,7 @@ func TestValidateFilters(t *testing.T) {
 		},
 		{
 			name: "same key with different labels within a route passes",
-			file: filterFile{Filters: filters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{route: {
 						{Key: "power_watts", Labels: map[string]string{"line": "L1"}},
@@ -265,7 +295,7 @@ func TestValidateFilters(t *testing.T) {
 		},
 		{
 			name: "same (key, labels) across different routes passes",
-			file: filterFile{Filters: filters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{
 						route:        {{Key: "power_watts", Labels: map[string]string{"id": ".Id"}}},
@@ -276,7 +306,7 @@ func TestValidateFilters(t *testing.T) {
 		},
 		{
 			name: "duplicate (key, labels) within a route fails",
-			file: filterFile{Filters: filters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{route: {
 						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
@@ -290,7 +320,9 @@ func TestValidateFilters(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateFilters(tt.file)
+			t.Parallel()
+
+			_, err := buildFilterFile(tt.raw)
 
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -317,7 +349,7 @@ func TestIsEmpty(t *testing.T) {
 		},
 		{
 			name:          "populated filter.yaml is not empty",
-			filterContent: loadFilterContent(t),
+			filterContent: []byte(exampleFilterContent),
 			wantEmpty:     false,
 		},
 		{
@@ -338,7 +370,7 @@ func TestIsEmpty(t *testing.T) {
 // TestConcurrentAccess exercises simultaneous Update writes and Get* reads so
 // the race detector can confirm filterConfig access is properly synchronized.
 func TestConcurrentAccess(t *testing.T) {
-	content := loadFilterContent(t)
+	content := []byte(exampleFilterContent)
 	require.NoError(t, Update(content))
 
 	const goroutines = 16
@@ -370,14 +402,4 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 
 	wg.Wait()
-}
-
-// loadFilterContent reads the example filter definition used across the tests.
-func loadFilterContent(t *testing.T) []byte {
-	t.Helper()
-
-	content, err := os.ReadFile("test_filter.yaml")
-	require.NoError(t, err)
-
-	return content
 }

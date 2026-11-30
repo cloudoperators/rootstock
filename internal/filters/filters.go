@@ -6,9 +6,6 @@ package filters
 import (
 	"fmt"
 	"maps"
-	"slices"
-	"sort"
-	"strings"
 	"sync"
 
 	"gopkg.in/yaml.v3"
@@ -43,6 +40,15 @@ func (p protocol) valid() bool {
 	}
 }
 
+// ID uniquely identifies a Rule within a route. It is derived from the rule's
+// key and its full (origin-label-injected) label set.
+type ID string
+
+// RuleID builds the id for a rule from its key and labels.
+func RuleID(key string, labels map[string]string) ID {
+	return ID(fmt.Sprintf("%s-%+v", key, labels))
+}
+
 // Rule describes a single metric extracted from a Redfish response. It maps a
 // Prometheus metric name (Key) to a value selector (Value) together with the
 // metric type, help text and the set of labels to attach.
@@ -61,15 +67,16 @@ type Rule struct {
 // called at least once before any of the Get* accessors are used, and may be
 // called again at runtime to reload the filters.
 func Update(filterContent []byte) error {
-	var parsed filterFile
+	var raw rawFilterFile
 
-	if err := yaml.Unmarshal(filterContent, &parsed); err != nil {
+	if err := yaml.Unmarshal(filterContent, &raw); err != nil {
 		return fmt.Errorf("parsing filter content error: %w", err)
 	}
 
-	injectOriginLabels(parsed)
+	injectOriginLabels(raw)
 
-	if err := validateFilters(parsed); err != nil {
+	parsed, err := buildFilterFile(raw)
+	if err != nil {
 		return err
 	}
 
@@ -78,6 +85,45 @@ func Update(filterContent []byte) error {
 	lock.Unlock()
 
 	return nil
+}
+
+// buildFilterFile converts the raw, label-injected filter definition into the
+// id-keyed representation. It returns an error when two rules within the same
+// route share the same id (i.e. the same (key, labels) combination).
+func buildFilterFile(raw rawFilterFile) (filterFile, error) {
+	out := filterFile{Filters: make(filters, len(raw.Filters))}
+
+	for protocol, manufacturers := range raw.Filters {
+		outManufacturers := make(map[string]manufacturerFilters, len(manufacturers))
+
+		for manufacturer, mf := range manufacturers {
+			outRules := make(map[string]map[ID]Rule, len(mf.Rules))
+
+			for route, rules := range mf.Rules {
+				routeRules := make(map[ID]Rule, len(rules))
+
+				for _, rule := range rules {
+					rid := RuleID(rule.Key, rule.Labels)
+					if _, ok := routeRules[rid]; ok {
+						return filterFile{}, fmt.Errorf(
+							"duplicate rule (key, labels) combination %q within protocol %q manufacturer %q route %q",
+							rid, protocol, manufacturer, route,
+						)
+					}
+
+					routeRules[rid] = rule
+				}
+
+				outRules[route] = routeRules
+			}
+
+			outManufacturers[manufacturer] = manufacturerFilters{Metadata: mf.Metadata, Rules: outRules}
+		}
+
+		out.Filters[protocol] = outManufacturers
+	}
+
+	return out, nil
 }
 
 func IsEmpty() bool {
@@ -98,16 +144,16 @@ func IsEmpty() bool {
 }
 
 // GetRules returns the rules for the given protocol and manufacturer, keyed by
-// route URI.
-func GetRules(protocol protocol, manufacturer string) (map[string][]Rule, error) {
+// route URI and then by rule id.
+func GetRules(protocol protocol, manufacturer string) (map[string]map[ID]Rule, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
 		return nil, err
 	}
 
-	res := make(map[string][]Rule, len(m.Rules))
-	for k, v := range m.Rules {
-		res[k] = slices.Clone(v)
+	res := make(map[string]map[ID]Rule, len(m.Rules))
+	for route, rules := range m.Rules {
+		res[route] = maps.Clone(rules)
 	}
 
 	return res, nil
@@ -115,31 +161,45 @@ func GetRules(protocol protocol, manufacturer string) (map[string][]Rule, error)
 
 // GetRule returns the first rule whose key matches rule for the given protocol
 // and manufacturer, searching across all routes.
-func GetRule(protocol protocol, manufacturer, rule string) (Rule, error) {
+func GetRule(protocol protocol, manufacturer string, id ID) (Rule, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
 		return Rule{}, err
 	}
 
 	for _, rules := range m.Rules {
-		for _, r := range rules {
-			if r.Key == rule {
-				return r, nil
-			}
+		r, ok := rules[id]
+		if ok {
+			return r, nil
 		}
 	}
 
-	return Rule{}, fmt.Errorf("unknown rule %q for protocol %q manufacturer %q", rule, protocol, manufacturer)
+	return Rule{}, fmt.Errorf("unknown rule %q for protocol %q manufacturer %q", id, protocol, manufacturer)
 }
 
-// filterFile is the on-disk representation of the metrics filter config file.
+// filterFile is the in-memory representation of the metrics filter config. Its
+// rules are keyed by an id derived from each rule's (key, labels) combination.
 type filterFile struct {
-	Filters filters `yaml:"filters"`
+	Filters filters
 }
 
 type filters map[protocol]map[string]manufacturerFilters
 
 type manufacturerFilters struct {
+	Metadata string
+	Rules    map[string]map[ID]Rule
+}
+
+// rawFilterFile mirrors filterFile but keeps rules as ordered YAML sequences, as
+// they appear on disk. Update parses into this shape first, injects the origin
+// labels, then converts the rule lists into id-keyed maps.
+type rawFilterFile struct {
+	Filters rawFilters `yaml:"filters"`
+}
+
+type rawFilters map[protocol]map[string]rawManufacturerFilters
+
+type rawManufacturerFilters struct {
 	Metadata string            `yaml:"metadata"`
 	Rules    map[string][]Rule `yaml:"rules"`
 }
@@ -148,7 +208,7 @@ type manufacturerFilters struct {
 // rule so that metrics produced from different origins remain distinguishable.
 // Each rule receives its own fresh label map so that labels shared via YAML
 // anchors/aliases are never mutated across rules.
-func injectOriginLabels(file filterFile) {
+func injectOriginLabels(file rawFilterFile) {
 	for protocol, manufacturers := range file.Filters {
 		for manufacturer, mf := range manufacturers {
 			for route, rules := range mf.Rules {
@@ -165,48 +225,6 @@ func injectOriginLabels(file filterFile) {
 			}
 		}
 	}
-}
-
-// validateFilters ensures that the combination of (key, labels) is unique
-// within each route. Two rules in the same route collide when they share the
-// same key and the exact same set of label name/value pairs.
-func validateFilters(file filterFile) error {
-	empty := struct{}{}
-
-	for protocol, manufacturers := range file.Filters {
-		for manufacturer, mf := range manufacturers {
-			for route, rules := range mf.Rules {
-				seen := make(map[string]struct{})
-
-				for _, rule := range rules {
-					sig := ruleSignature(rule)
-					if _, ok := seen[sig]; ok {
-						return fmt.Errorf(
-							"duplicate rule (key, labels) combination %q within protocol %q manufacturer %q route %q",
-							sig, protocol, manufacturer, route,
-						)
-					}
-
-					seen[sig] = empty
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
-// ruleSignature builds a deterministic, order-independent signature for a
-// rule's (key, labels) combination so it can be compared for uniqueness.
-func ruleSignature(rule Rule) string {
-	labels := make([]string, 0, len(rule.Labels))
-	for name, value := range rule.Labels {
-		labels = append(labels, name+"="+value)
-	}
-
-	sort.Strings(labels)
-
-	return rule.Key + "\x00" + strings.Join(labels, "\x00")
 }
 
 // GetRoutes returns the route URIs defined for the given protocol and
