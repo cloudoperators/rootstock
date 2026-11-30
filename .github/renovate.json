@@ -8,7 +8,9 @@
   "constraints": {
     "go": "1.27"
   },
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "postUpdateOptions": [
     "gomodTidy",
     "gomodUpdateImportPaths"
@@ -40,6 +42,18 @@
       "datasourceTemplate": "github-tags",
       "depNameTemplate": "orhun/git-cliff",
       "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Bump prettier version in the changelog workflow",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/changelog_version\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "PRETTIER_VERSION:\\s*v?(?<currentValue>(?:\\d+\\.){1,2}\\d+)"
+      ],
+      "datasourceTemplate": "npm",
+      "depNameTemplate": "prettier"
     },
     {
       "customType": "regex",
@@ -100,6 +114,20 @@
       ],
       "matchDepNames": [
         "orhun/git-cliff"
+      ],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "groupName": "prettier (changelog)",
+      "groupSlug": "prettier",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchDepNames": [
+        "prettier"
       ],
       "minimumReleaseAge": "14 days"
     },
