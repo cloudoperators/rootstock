@@ -56,6 +56,16 @@ make generate-changelog     # regenerates CHANGELOG.md from git history via git-
 make generate-version       # bumps VERSION.yaml to match
 ```
 
+### Required commands for linting and testing
+
+Always use these commands:
+
+- For all linting, run `make lint`.
+- For markdown linting, run `make lint-md`.
+- For shell linting, run `make lint-shell`.
+- For Go linting, run `make lint-go`.
+- For testing, run `make test`. (`make test` is the alias for `make test-unit`)
+
 ## Architecture
 
 ### Request flow
@@ -175,7 +185,7 @@ See [cmd/mountfile_test.go](cmd/mountfile_test.go) for a canonical example.
 
 ### Shared helpers (`hack/_helper.sh`)
 
-All scripts under `hack/` must **source** [hack/_helper.sh](hack/_helper.sh)
+All scripts under `hack/` must **source** [hack/\_helper.sh](hack/_helper.sh)
 rather than redefining the shared logging, `die`, and command-runner helpers
 inline. Source it near the top, right after `set -euo pipefail`:
 
