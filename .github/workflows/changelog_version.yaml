@@ -82,11 +82,6 @@ jobs:
           token: ${{ secrets.token }}
           path: branch
 
-      # taiki-e/install-action is not a verified Marketplace creator, so install
-      # git-cliff directly from its official GitHub binary release instead,
-      # following https://git-cliff.org/docs/installation/binary-releases.
-      # The download comes from the pinned upstream release, not from any
-      # checkout in this job.
       - name: Install git-cliff
         env:
           GIT_CLIFF_VERSION: 2.14.2
