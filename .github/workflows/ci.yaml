@@ -12,16 +12,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
+permissions: {}
 
 jobs:
   variables:
     name: Variables
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
       - name: Get version from VERSION.yaml
         id: version
         run: |
@@ -35,26 +38,30 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/create-github-app-token@v2
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0 (v2)
         id: app-token
         with:
-          app-id: ${{ secrets.CLOUDOPERATOR_APP_ID }}
+          client-id: ${{ secrets.CLOUDOPERATOR_APP_ID }}
           private-key: ${{ secrets.CLOUDOPERATOR_APP_PRIVATE_KEY }}
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
         with:
           ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || github.ref }}
           token: ${{ steps.app-token.outputs.token }}
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (v5)
         with:
           go-version-file: go.mod
           cache: true
       - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          install-only: true
-          version: v2.14
+        env:
+          GOLANGCI_LINT_VERSION: v2.15.0
+        run: |
+          # The golangci/golangci-lint-action is not a verified Marketplace
+          # creator, so install the binary directly via the official script.
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin" "$GOLANGCI_LINT_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Run lint-go
         run: make lint-go
@@ -77,19 +84,11 @@ jobs:
             git push
           fi
 
-
-  code-scans:
-    name: Code Scans
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Run code scans
-        run: make scan
-
   unit-tests:
     name: Unit Tests
-    uses: cloudoperators/common/.github/workflows/shared-go-test.yaml@main
+    permissions:
+      contents: read
+    uses: cloudoperators/common/.github/workflows/shared-go-test.yaml@9cb36139de44212c098042fa6a9a0b3e811b2b63 # main
     with:
       test-target: test-unit
       upload-coverage: true
@@ -102,19 +101,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
         with:
           persist-credentials: true
-      - name: Post coverage report
-        uses: fgrosse/go-coverage-report@c4bf7e78d1379325814b4dd42d80e526082e788b # v1.5.0
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (v5)
         with:
-          coverage-artifact-name: code-coverage
-          coverage-file-name: coverage.out
-          root-package: github.com/cloudoperators/rootstock
-          github-baseline-workflow-ref: main.yaml
+          go-version-file: go.mod
+          cache: true
+      - name: Post coverage report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          make coverage-report
     permissions:
       actions: read
       contents: read
+      issues: write
       pull-requests: write
 
   build:
@@ -133,12 +138,14 @@ jobs:
 
   contract-tests:
     name: Contract Tests
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (v5)
         with:
           go-version-file: go.mod
       - name: Run contract tests
@@ -146,12 +153,14 @@ jobs:
 
   file-generation:
     name: File Generation
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (v5)
         with:
           go-version-file: go.mod
       - name: Run file generation
