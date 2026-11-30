@@ -134,6 +134,10 @@ and this project adheres to
   [#169](https://github.com/cloudoperators/rootstock/pull/169)
   ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.2.1))
   by [@blackhat-jan](https://github.com/blackhat-jan)
+- (0.2.1 - ⚙️) changelog: Improve format and append only for same entries
+  [#171](https://github.com/cloudoperators/rootstock/pull/171)
+  ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.2.1))
+  by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 2026-11-13
 
