@@ -33,6 +33,7 @@ func NewMeta(raw []byte, deviceIP string, protocol Protocol) (*Metadata, error) 
 
 func (m *Metadata) toMap() map[string]string {
 	res := make(map[string]string, 8)
+
 	const (
 		deviceIP      = "deviceIP"
 		protocol      = "protocol"
@@ -46,26 +47,34 @@ func (m *Metadata) toMap() map[string]string {
 	if m.DeviceIP != "" {
 		res[deviceIP] = m.DeviceIP
 	}
+
 	if m.Protocol != "" {
 		res[protocol] = string(m.Protocol)
 	}
+
 	if m.EquipmentType != "" {
 		res[equipmentType] = m.EquipmentType
 	}
+
 	if m.Name != "" {
 		res[name] = m.Name
 	}
+
 	if m.FirmwareVersion != "" {
 		res[firmware] = m.FirmwareVersion
 	}
+
 	if m.Manufacturer != "" {
 		res[manufacturer] = m.Manufacturer
 	}
+
 	if m.Model != "" {
 		res[model] = m.Model
 	}
+
 	if m.SerialNumber != "" {
 		res[serialNumber] = m.SerialNumber
 	}
+
 	return res
 }

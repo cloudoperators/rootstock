@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudoperators/rootstock/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/cloudoperators/rootstock/internal/model"
 )
 
 func TestRuleApply(t *testing.T) {
@@ -274,7 +275,7 @@ func TestRuleApply(t *testing.T) {
 	}
 }
 
-// TestStringify covers every node type stringify handles. The json.Number case
+// TestStringify covers every node type stringify handles. The [json.Number] case
 // is not reachable through Apply (encoding/json decodes numbers into float64),
 // so it is exercised here directly.
 func TestStringify(t *testing.T) {
@@ -304,7 +305,7 @@ func TestStringify(t *testing.T) {
 	}
 }
 
-// TestToFloat64 covers every node type toFloat64 handles. The json.Number case
+// TestToFloat64 covers every node type toFloat64 handles. The [json.Number] case
 // is not reachable through Apply (encoding/json decodes numbers into float64),
 // so it is exercised here directly.
 func TestToFloat64(t *testing.T) {
@@ -340,7 +341,7 @@ func TestToFloat64(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.InDelta(t, tt.want, got, 1e-9)
 		})
 	}
 }

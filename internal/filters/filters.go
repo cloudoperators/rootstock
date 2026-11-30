@@ -8,8 +8,9 @@ import (
 	"maps"
 	"sync"
 
-	"github.com/cloudoperators/rootstock/internal/model"
 	"gopkg.in/yaml.v3"
+
+	"github.com/cloudoperators/rootstock/internal/model"
 )
 
 var (

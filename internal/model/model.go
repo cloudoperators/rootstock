@@ -49,12 +49,16 @@ func New(
 	} else {
 		res.Timestamp = time.Now().In(time.UTC)
 	}
+
 	res.AddMeta(meta)
+
 	return &res
 }
 
-type Protocol string
-type MetricType string
+type (
+	Protocol   string
+	MetricType string
+)
 
 func (p Protocol) Valid() bool {
 	switch p {

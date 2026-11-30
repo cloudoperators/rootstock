@@ -8,9 +8,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cloudoperators/rootstock/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/cloudoperators/rootstock/internal/model"
 )
 
 func TestUpdate(t *testing.T) {

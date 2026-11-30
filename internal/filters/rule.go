@@ -33,16 +33,19 @@ func (r *Rule) Apply(raw []byte) (*model.Metric, error) {
 	}
 
 	const resolveErr = "failed to resolve %s rule for %q: %w"
+
 	v, err := resolve(doc, r.Key)
 	if err != nil {
 		return nil, fmt.Errorf(resolveErr, "key", r.Key, err)
 	}
+
 	key := stringify(v)
 
 	v, err = resolve(doc, r.Value)
 	if err != nil {
 		return nil, fmt.Errorf(resolveErr, "value", r.Key, err)
 	}
+
 	value, err := toFloat64(v)
 	if err != nil {
 		return nil, fmt.Errorf("failed to cast value for %q: %w", r.Key, err)
@@ -57,6 +60,7 @@ func (r *Rule) Apply(raw []byte) (*model.Metric, error) {
 	if err != nil {
 		return nil, fmt.Errorf(resolveErr, "help", r.Key, err)
 	}
+
 	help := stringify(v)
 
 	labels := make(map[string]string, len(r.Labels))
@@ -65,6 +69,7 @@ func (r *Rule) Apply(raw []byte) (*model.Metric, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve label rule for %q: %w", r.Key, err)
 		}
+
 		labels[k] = stringify(v)
 	}
 
@@ -123,7 +128,7 @@ func resolve(doc any, selector string) (any, error) {
 }
 
 // parseSelector splits a dot-prefixed selector into its individual keys,
-// honouring double-quoted segments so keys may themselves contain dots.
+// honoring double-quoted segments so keys may themselves contain dots.
 func parseSelector(selector string) ([]string, error) {
 	var (
 		segments []string
@@ -147,6 +152,7 @@ func parseSelector(selector string) ([]string, error) {
 			started = false
 		default:
 			cur.WriteByte(c)
+
 			started = true
 		}
 	}
