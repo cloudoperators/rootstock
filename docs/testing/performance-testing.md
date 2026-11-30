@@ -1,231 +1,210 @@
 # Performance testing
 
-Rootstock's performance suite measures asynchronous processing using a
-submit-and-await harness. One unit of work is:
+## What we measure
 
-```text
-One unit of work is a single scraped reading submitted to the processing input queue, processed asynchronously, and published as its corresponding result in the result cache.
+The performance suite measures how quickly rootstock's processor handles
+prepared readings. Scenarios define the inputs and workload; the shared harness
+runs them and counts completed results. The current Redfish scenario uses mocked
+PDUs as its input source.
+
+**One operation is one prepared reading processed and stored in the result
+cache.**
+
+Timing covers sending readings into the queue, worker processing, cache writes,
+and waiting for the whole workload to finish. Fixture loading, setup, warm-up,
+and shutdown happen outside timing.
+
+The processor currently copies reading values into results unchanged. The
+measurements describe that implementation; its TODO marks the processing work
+still to be defined.
+
+## Run the benchmarks
+
+```sh
+# Run all scenarios with the default settings.
+make test-performance
+
+# Quick check with exactly 1000 operations, using one and four Go execution slots.
+make test-performance PERFTEST_TIME=1000x PERFTEST_CPU=1,4
+
+# Longer runs, repeated for comparison.
+make test-performance PERFTEST_TIME=5s PERFTEST_COUNT=6
 ```
 
-A cycle submits one or more readings and completes only when every submission
-has its corresponding result in the cache. For N readings, one benchmark
-operation is the complete N-item cycle.
+Results appear in the terminal and in the git-ignored `performance.txt`.
 
-## Current status
+| Setting            | Default | Purpose                                                              |
+| ------------------ | ------- | -------------------------------------------------------------------- |
+| `PERFTEST_TIME`    | `2s`    | Go's benchmark time budget; `1000x` requests exactly 1000 operations |
+| `PERFTEST_COUNT`   | `1`     | Number of repeated benchmark runs                                    |
+| `PERFTEST_CPU`     | `1`     | `GOMAXPROCS` values to test                                          |
+| `PERFTEST_TIMEOUT` | `10m`   | Time limit for the entire test process                               |
 
-`internal/processing/processor.go` implements minimal asynchronous workers: each
-queued reading is copied into a result-cache entry with its submission ID
-preserved. A TODO marks where the required reading-to-result transformations
-will be implemented once defined.
+Go chooses the operation count, `b.N`, to fit the time budget. The Makefile runs
+scenario files tagged `performance` and preserves failures through output
+capture.
 
-The Redfish scenarios connect directly to `processing.Start` and now complete,
-producing benchmark metrics. These measurements are a baseline for queueing,
-value copying, cache publication, and completion observation; they do not yet
-include any additional reading-to-result transformations.
+## Where to start in the code
 
-Harness unit tests run today using an asynchronous test-only processor. These
-verify queueing, repeated cycles, concurrent producers, submission matching,
-timeouts, cancellation, and worker shutdown. This test processor is never used
-as a performance benchmark substitute.
+For the Redfish scenario, read these files in order under `test/performance/`:
 
-## Structure and shared modules
+1. **`scenarios/redfish_pipeline_test.go`** — the Redfish workload cases,
+   benchmark implementation, and timer boundaries.
+2. **`harness/processor_throughput_harness.go`** — worker setup, warm-up,
+   prepared batches, and shutdown.
+3. **`harness/counting_cache.go`** — counting finished writes and signaling when
+   the whole batch is complete.
+4. **`mockpdu/redfish.go`** — turning fixture data into benchmark readings.
 
-Start in `test/performance/scenarios/redfish_pipeline_test.go` to see the
-Redfish workloads, correctness checks, and benchmarks. The `harness` package
-runs those workloads; `mockpdu` provides their inputs. Unit tests alongside the
-helpers verify the supporting infrastructure.
+The directory roles are simple: `scenarios/` defines what we measure, `harness/`
+runs the measurement, and `mockpdu/` supplies its inputs. Unit tests beside the
+helpers check the measurement machinery.
 
-```text
-test/performance/
-  scenarios/
-    redfish_pipeline_test.go  Redfish pipeline scenarios and benchmarks
-  harness/
-    types.go                  Shared data aliases and source/processor contracts
-    harness.go                Runtime configuration, startup, cycles, teardown
-    harness_test.go           Harness unit tests
-    result_wait.go            Wait for matching cache results
-    result_wait_test.go       Result-waiting unit tests
-  mockpdu/
-    mockpdu.go                Redfish fixture paths and JSON loading
-    redfish.go                Fixture-backed RedfishSource
-    redfish_test.go           Fixture loading, device identity, and copy isolation
-    snmp.go                   Future SNMP source entry point
+The processor itself is in `internal/processing/processor.go`. The harness uses
+its existing cache-based API.
 
-internal/processing/
-  processor.go                Asynchronous workers and TODO for data processing
-  types.go                    Reading, result, submission, and runtime types
-  processor_test.go           Processing and worker lifecycle tests
-```
-
-Scenarios use `harness` to drive the processor in `internal/processing` and
-`mockpdu` to supply inputs. The harness owns the protocol-neutral `Source`
-interface and scenario configuration; its reading/result types refer to the
-processor's types. Production processing code does not depend on the test
-packages. A future SNMP scenario can reuse the harness by providing a
-`harness.Source` implementation. `NewSNMP` currently returns an error because
-SNMP fixtures are not implemented.
-
-Redfish fixtures come from `testdata/pdu-mockup`, shared with integration tests.
-They are decoded during mock construction. Scaled mock sources expose stable,
-distinct PDU IDs; the scraped reading uses the source's PDU ID rather than the
-fixture document's metrics-resource ID.
-
-The fixture location is explicit:
-
-```go
-source, err := mockpdu.NewRedfishScaled("../../../testdata/pdu-mockup", pduCount)
-```
-
-Go runs tests from their package directory, so the performance suite supplies a
-path relative to `test/performance/scenarios`. The constructors also accept
-absolute paths. The supplied directory must contain
-`redfish/v1/PowerEquipment/RackPDUs/1/index.json` and
-`redfish/v1/PowerEquipment/RackPDUs/1/Metrics/index.json`. The mock package does
-not search for the repository root or inspect Go source-file locations.
-
-## Benchmark execution
-
-`make test-performance` runs the benchmark scenarios shown below. The
-processor's workers handle queued readings independently of the harness,
-including while it is still enqueueing inputs. Solid arrows show the harness's
-execution flow; dashed arrows show data moving through the asynchronous
-processor path. The harness observes cache results by polling.
+## How a run works
 
 ```mermaid
 flowchart TB
-    subgraph Invocation[1. Invocation]
+    subgraph Preparation[1. Before timing]
         direction LR
-        Entry[make<br/>test-performance] --> GoTest[go test:<br/>select tagged benchmarks]
-        GoTest --> Scenario[Scenario benchmark:<br/>b.Run for each scenario]
+        Inputs[Load fixtures<br/>and prepare readings] --> Workers[Start workers<br/>and finish warm-up]
+        Workers --> Batch[Prepare b.N readings<br/>and hold producers at a gate]
     end
 
-    subgraph Preparation[2. Untimed preparation]
+    Measured[2. During timing:<br/>release producers and wait<br/>for all b.N cache writes]
+
+    subgraph Finish[3. After timing]
         direction LR
-        Setup[Harness: NewHarness<br/>creates input queue/cache,<br/>starts processor, awaits Ready]
-        Setup --> Inputs[Redfish mock PDU:<br/>load/decode fixture,<br/>serve scraped readings]
-        Inputs --> Warmup[Scenario benchmark + Harness:<br/>run one complete cycle,<br/>validate returned results]
+        Stop[Stop timer<br/>and check outcome] --> Cleanup[Stop and join workers]
+        Cleanup --> Report[Report benchmark results]
     end
 
-    subgraph Measurement[3. Timed cycles]
-        direction LR
-        Timer[Scenario benchmark:<br/>start timer and<br/>allocation count]
-        Timer --> Submit[Harness +<br/>Processing input queue:<br/>SubmitAndWait assigns IDs<br/>and enqueues readings]
-        Submit --> Await[Harness: WaitForResults<br/>wait for all matching results,<br/>collect and return]
-        Await --> Repeat{Scenario benchmark:<br/>more iterations?}
-        Repeat -->|Yes| Submit
-
-        Submit -.->|Queued readings| Process[Independent processor workers:<br/>copy reading into result<br/>TBC: To be changed]
-        Process -.->|Publish results| Cache[Result cache]
-        Cache -.->|Observed by polling| Await
-    end
-
-    subgraph Finish[4. Results and teardown]
-        direction LR
-        Stop[Scenario benchmark:<br/>stop timer, check outcome,<br/>record metrics]
-        Stop --> Cleanup[Harness + Processor:<br/>b.Cleanup cancels runtime,<br/>awaits Done after worker exit]
-        Cleanup --> Output[Benchmark output:<br/>scenario name and<br/>recorded metrics]
-        Output --> Tee[tee:<br/>terminal output and<br/>performance.txt]
-    end
-
-    Invocation --> Preparation
-    Preparation --> Measurement
-    Measurement -->|No more iterations| Finish
-
-    style Invocation fill:transparent
+    Preparation --> Measured
+    Measured --> Finish
     style Preparation fill:transparent
-    style Measurement fill:transparent
+    style Measured fill:transparent
     style Finish fill:transparent
 ```
 
-- **Prepare:** Start an isolated processor runtime, scrape the mocked PDUs, and
-  validate an untimed warm-up cycle. Reuse the queue, cache, and workers across
-  iterations to measure steady-state behavior.
-- **Measure:** Submit already-scraped readings to the processing input queue and
-  wait for all matching cache results. Timing includes queueing, processing, and
-  completion observation; setup, scraping, warm-up, validation, and teardown are
-  excluded. Submission IDs prevent stale results from completing a new cycle.
-- **Finish:** Record timing and allocation metrics, stop and join the workers,
-  and write benchmark output to the terminal and `performance.txt`. Deadlines
-  bound execution and cleanup; failures cancel the runtime.
+Producers put readings into the bounded queue while workers consume them
+independently. Producers keep sending their assigned work as queue space becomes
+available. `Batch.Run` returns after all producers finish and every expected
+result has been stored; only then does the benchmark stop its timer.
 
-Concurrent scenarios give each producer distinct PDU inputs and measure
-closed-loop throughput. Cache polling contributes to measured completion
-latency. `TestRedfishPipeline` exercises the same pipeline for correctness,
-without reporting performance metrics.
+**Inside the measured batch:** solid arrows show the benchmark's flow; dashed
+arrows show the workers' independent processing and completion signal.
+
+```mermaid
+flowchart TB
+    subgraph Submission[1. Send readings]
+        direction LR
+        Start([Start timer]) --> Release[Release producers]
+        Release --> Submit[Send exactly b.N readings]
+    end
+
+    subgraph Processing[2. Process independently]
+        direction LR
+        Queue[Input queue] -.-> Workers[Workers process readings]
+        Workers -.-> Cache[Store results<br/>and count finished writes]
+        Cache -.-> Signal[Signal once at b.N results]
+    end
+
+    subgraph Completion[3. Finish]
+        direction LR
+        Wait[Wait for producers<br/>and completed writes] --> End([Stop timer])
+    end
+
+    Submission -.->|Readings| Processing
+    Processing -.->|Batch complete| Completion
+    Submission -->|Benchmark waits| Completion
+    style Submission fill:transparent
+    style Processing fill:transparent
+    style Completion fill:transparent
+```
 
 ## Scenarios
 
-| Benchmark                                 | Workload                                         | Measurement                            |
-| ----------------------------------------- | ------------------------------------------------ | -------------------------------------- |
-| `BenchmarkRedfishProcessing/single`       | One reading, one worker                          | Enqueue-to-result completion latency   |
-| `BenchmarkRedfishProcessing/batch/pdus=N` | 10, 100, or 1000 readings; four workers          | Complete-batch duration and throughput |
-| `BenchmarkRedfishProcessingConcurrent`    | 2, 4, or 8 independent producers; 1 or 4 workers | Concurrent completion throughput       |
+A scenario selects a device protocol and its input source. Workload cases within
+that scenario vary the amount of input and the number of workers and producers.
 
-## Running
+| Scenario         | Status      | What it uses                                                                                              |
+| ---------------- | ----------- | --------------------------------------------------------------------------------------------------------- |
+| **Redfish PDUs** | Implemented | Shared Redfish fixtures and `BenchmarkRedfishProcessorThroughput` in `scenarios/redfish_pipeline_test.go` |
+| **SNMP PDUs**    | Planned     | An SNMP mock source and fixtures, using the same throughput harness                                       |
+
+`mockpdu.NewSNMP` currently returns an error. The SNMP scenario will need its
+mock source, fixtures, workload cases, and benchmark entry point implemented.
+
+### Redfish workload settings
+
+The Redfish scenario has seven workload cases using input sets of 1, 10, 100, or
+1000 PDUs. They compare 1 or 4 processor workers and 1, 4, or 8 producers. Queue
+capacities are 256 or 1024.
+
+**PDU count describes the prepared input set. `b.N` describes the total work.**
+Readings repeat as needed to reach `b.N`. The mocks copy the same fixture
+measurements into distinct PDU IDs.
+
+Workers and producers are goroutines. `PERFTEST_CPU` sets how many Go execution
+slots they share. Their counts are selected separately in each scenario.
+
+## Read and compare results
+
+| Metric              | Meaning                                          |
+| ------------------- | ------------------------------------------------ |
+| `ns/op`             | Measured time divided by completed readings      |
+| `results/s`         | Completed readings divided by measured seconds   |
+| `B/op`, `allocs/op` | Heap bytes and allocations per completed reading |
+
+With parallel workers, `ns/op` is average elapsed time per completed result
+(amortized). Cache writes, queue scheduling, and the counting adapter all
+contribute to the measured throughput.
+
+Compare repeated runs with `benchstat` on the same hardware and Go version. Keep
+the input set, producer/worker counts, queue capacity, and cache settings
+consistent. Longer runs reduce the influence of starting and finishing a small
+workload.
+
+## Checks that support accurate measurements
+
+Harness unit tests verify that:
+
+- Every submitted operation produces one counted write.
+- Warm-up finishes before measurement starts.
+- Producers stay at their gate until released.
+- A blocked cache write keeps the batch waiting.
+- Repeated PDU results count even when they replace cache entries.
+- Uneven producer workloads, cancellation, and worker failure are handled.
+- Shutdown waits for producers and workers to exit.
+
+Mock-source tests check fixture loading and device IDs. Processor lifecycle
+tests check worker startup and shutdown. Run these checks with race detection:
 
 ```sh
-# Supporting infrastructure unit tests, including race detection.
-go test -race ./test/performance/harness/... ./test/performance/mockpdu/...
-
-# Run the full-pipeline correctness scenarios.
-go test -race -tags=performance ./test/performance/scenarios/...
-
-# Benchmarks only; output is also written to performance.txt.
-make test-performance
+go test -race ./internal/processing/... ./test/performance/harness/... ./test/performance/mockpdu/...
 ```
 
-Full-pipeline scenario files use the `performance` build tag. Shared harness
-code and its unit tests are untagged, so ordinary `go test ./...` verifies the
-harness without running performance scenarios.
+## Harness details
 
-The Makefile exposes these overrides:
+`NewProcessorThroughputHarness` copies prepared readings, creates the queue and
+counting cache, and waits for worker readiness. It then completes a warm-up with
+the larger of the input-set size and queue capacity.
 
-- `PERFTEST_TIME`: `-benchtime`, default `2s`.
-- `PERFTEST_COUNT`: `-count`, default `1`; use repeated runs for comparisons.
-- `PERFTEST_CPU`: `-cpu`, default `1`; sets `GOMAXPROCS`, not CPU affinity.
-- `PERFTEST_TIMEOUT`: `-timeout`, default `10m`.
+`PrepareBatch` assigns unique submission IDs, sets the expected number of new
+results, and starts producers behind a gate. Each producer owns different
+operation positions. The harness permits one active batch at a time.
 
-```sh
-make test-performance PERFTEST_TIME=5s PERFTEST_COUNT=6 PERFTEST_CPU=4 PERFTEST_TIMEOUT=3m
-```
+After timing starts, `Batch.Run` opens the gate. Each cache write finishes
+before the counter increases. The write that reaches the expected count sends
+the whole-batch completion signal. The harness then checks the total and
+returns.
 
-The benchmark command uses `pipefail` so `tee` cannot hide benchmark failures.
-Race detection runs separately from timing measurements.
+The batch time limit defaults to one minute. Startup and shutdown each have a
+five-second limit. A failed batch cancels the runtime; `Stop` and registered
+cleanup wait for worker and producer exit. Repeated `Stop` calls are safe.
 
-## Interpreting results
-
-| Metric      | Meaning                                                                                |
-| ----------- | -------------------------------------------------------------------------------------- |
-| `ns/op`     | One complete cycle (one result for single/concurrent scenarios; N results for a batch) |
-| `ns/result` | Batch duration divided by the number of results                                        |
-| `results/s` | Completed results divided by measured time                                             |
-| `B/op`      | Heap bytes allocated per cycle                                                         |
-| `allocs/op` | Allocations per cycle                                                                  |
-
-For concurrent batches, `ns/result` is amortized time per result, **not
-individual result latency**. Individual latency requires per-submission enqueue
-and completion timestamps. Parallel `ns/op` likewise reflects aggregate
-throughput, not individual response latency.
-
-Compare repeated runs using `benchstat` on comparable hardware with the same Go
-version and workload configuration. Record worker counts, queue capacities, and
-polling interval alongside results.
-
-## Testing strategy
-
-The suite runs in code, without network traffic, deployed containers, or
-Prometheus scrapes. This isolates processing cost. A deployment-level load test
-can be added later if broader end-to-end behavior needs measurement.
-
-The intended benchmark checkpoints are on-commit, on-automerge, and on-release.
-Public GitHub runners can produce noisy measurements; consider a dedicated
-runner if that prevents meaningful comparisons.
-
-## Open questions
-
-### Prometheus collector benchmarks
-
-A future collector benchmark could gather metrics from a statically populated
-result cache to measure collection and exposition independently from processing.
-That is a separate workload from this submit-and-await suite; its fixture and
-runtime wiring still need to be designed.
+Redfish fixtures come from `testdata/pdu-mockup`, shared with integration tests.
+The Redfish scenario passes `../../../testdata/pdu-mockup` because Go runs tests
+from their package directory. The constructor also accepts an absolute path.

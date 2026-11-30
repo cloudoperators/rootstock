@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package harness manages processor lifecycles and submit-and-wait operations
-// for performance scenarios.
+// Package harness prepares finite workloads and tracks completed cache writes
+// for native Go throughput benchmarks.
 package harness
 
 import (

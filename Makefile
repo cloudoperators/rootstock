@@ -98,7 +98,7 @@ PERFTEST_COUNT   ?= 1
 PERFTEST_CPU     ?= 1
 PERFTEST_TIMEOUT ?= 10m
 
-test-performance: ## Run asynchronous processing benchmarks (scraped reading -> queue -> result cache)
+test-performance: ## Benchmark completed processor operations using Go's native benchmark runner
 	@echo "$(green) performance testing$(reset)"
 	bash -o pipefail -c 'go test \
 		-tags=performance \
@@ -110,7 +110,7 @@ test-performance: ## Run asynchronous processing benchmarks (scraped reading -> 
 		-count=$(PERFTEST_COUNT) \
 		-cpu=$(PERFTEST_CPU) \
 		-timeout=$(PERFTEST_TIMEOUT) \
-		./test/performance/... | tee performance.txt'
+		./test/performance/scenarios/... | tee performance.txt'
 
 test-changelog: ## Run the local changelog generation test suite
 	@echo "$(green) testing changelog generation$(reset)"
