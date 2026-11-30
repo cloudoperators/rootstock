@@ -49,17 +49,6 @@ func RuleID(key string, labels map[string]string) ID {
 	return ID(fmt.Sprintf("%s-%+v", key, labels))
 }
 
-// Rule describes a single metric extracted from a Redfish response. It maps a
-// Prometheus metric name (Key) to a value selector (Value) together with the
-// metric type, help text and the set of labels to attach.
-type Rule struct {
-	Key    string            `yaml:"key"`
-	Value  string            `yaml:"value"`
-	Type   string            `yaml:"type"`
-	Help   string            `yaml:"help"`
-	Labels map[string]string `yaml:"labels"`
-}
-
 // Update parses the given filter definition content and updates the
 // package-local filter representation. It injects the origin labels (protocol,
 // manufacturer, route) into every rule and validates that the combination of
@@ -157,6 +146,10 @@ func GetRules(protocol protocol, manufacturer string) (map[string]map[ID]Rule, e
 	}
 
 	return res, nil
+}
+
+func GetRuleByNameLabel(protocol protocol, manufacturer, name string, labels map[string]string) (Rule, error) {
+	return GetRule(protocol, manufacturer, RuleID(name, labels))
 }
 
 // GetRule returns the first rule whose key matches rule for the given protocol
