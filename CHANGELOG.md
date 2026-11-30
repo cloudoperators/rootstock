@@ -8,7 +8,7 @@ and this project adheres to
 
 <!-- git-cliff: end of header -->
 
-## 2026-11-27
+## 2026-11-30
 
 - (0.2.1 - 🐛) actions: Reactivate codeql
   [#135](https://github.com/cloudoperators/rootstock/pull/135)
@@ -130,6 +130,10 @@ and this project adheres to
   [#158](https://github.com/cloudoperators/rootstock/pull/158)
   ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.2.1))
   by [@renovate[bot]](https://github.com/renovate[bot])
+- (0.2.1 - 🐛) changelog: Conflicts across different merges in changelog
+  [#169](https://github.com/cloudoperators/rootstock/pull/169)
+  ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.2.1))
+  by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 2026-11-13
 
