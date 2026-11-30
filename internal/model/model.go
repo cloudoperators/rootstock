@@ -8,66 +8,10 @@ import (
 	"time"
 )
 
-type Protocol string
-
 const (
 	Redfish Protocol = "redfish"
 	SNMP    Protocol = "snmp"
-)
 
-type Metadata struct {
-	DeviceIP        string   `json:"-"`
-	Protocol        Protocol `json:"-"`
-	EquipmentType   string   `json:"EquipmentType"`
-	Name            string   `json:"Name"`
-	FirmwareVersion string   `json:"FirmwareVersion"`
-	Manufacturer    string   `json:"Manufacturer"`
-	Model           string   `json:"Model"`
-	SerialNumber    string   `json:"SerialNumber"`
-}
-
-func (m *Metadata) toMap() map[string]string {
-	res := make(map[string]string, 8)
-	const (
-		deviceIP      = "deviceIP"
-		protocol      = "protocol"
-		equipmentType = "eqType"
-		name          = "deviceName"
-		firmware      = "firmwareVersion"
-		manufacturer  = "manufacturer"
-		model         = "model"
-		serialNumber  = "serialNumber"
-	)
-	if m.DeviceIP != "" {
-		res[deviceIP] = m.DeviceIP
-	}
-	if m.Protocol != "" {
-		res[protocol] = string(m.Protocol)
-	}
-	if m.EquipmentType != "" {
-		res[equipmentType] = m.EquipmentType
-	}
-	if m.Name != "" {
-		res[name] = m.Name
-	}
-	if m.FirmwareVersion != "" {
-		res[firmware] = m.FirmwareVersion
-	}
-	if m.Manufacturer != "" {
-		res[manufacturer] = m.Manufacturer
-	}
-	if m.Model != "" {
-		res[model] = m.Model
-	}
-	if m.SerialNumber != "" {
-		res[serialNumber] = m.SerialNumber
-	}
-	return res
-}
-
-type MetricType string
-
-const (
 	Gauge   MetricType = "gauge"
 	Counter MetricType = "counter"
 )
@@ -80,6 +24,45 @@ type Metric struct {
 	Help      string
 	Type      MetricType
 	Timestamp time.Time
+}
+
+// New returns a metric object. If no timestamp is provided, the current UTC time
+// is added. If the Metadata input is non nil, it will be added as labels to the metric.
+func New(
+	key string,
+	labels map[string]string,
+	value float64,
+	valType MetricType,
+	help string,
+	timestamp *time.Time,
+	meta *Metadata,
+) *Metric {
+	res := Metric{
+		Key:    key,
+		Value:  value,
+		Type:   valType,
+		Labels: labels,
+		Help:   help,
+	}
+	if timestamp != nil {
+		res.Timestamp = *timestamp
+	} else {
+		res.Timestamp = time.Now().In(time.UTC)
+	}
+	res.AddMeta(meta)
+	return &res
+}
+
+type Protocol string
+type MetricType string
+
+func (p Protocol) Valid() bool {
+	switch p {
+	case SNMP, Redfish:
+		return true
+	default:
+		return false
+	}
 }
 
 func (m *Metric) AddMeta(meta *Metadata) {

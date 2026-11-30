@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cloudoperators/rootstock/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -27,7 +28,7 @@ func TestUpdate(t *testing.T) {
 		{
 			name:          "parses the example filter.yaml",
 			filterContent: []string{exampleFilterContent},
-			want:          []filterFile{{Filters: filters{Redfish: {"Panduit": {}}}}},
+			want:          []filterFile{{Filters: filters{model.Redfish: {"Panduit": {}}}}},
 		},
 		{
 			name:          "parses multiple manufacturers",
@@ -50,6 +51,11 @@ func TestUpdate(t *testing.T) {
 			name:          "returns error when validateFilters fails",
 			filterContent: []string{filterContentDuplicateRule},
 			wantErr:       "duplicate rule",
+		},
+		{
+			name:          "returns error on unknown protocol",
+			filterContent: []string{filterContentUnknownProtocol},
+			wantErr:       "unknown protocol",
 		},
 	}
 
@@ -93,14 +99,14 @@ func TestGetRoutes(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		protocol     protocol
+		protocol     model.Protocol
 		manufacturer string
 		wantRoutes   []string
 		wantErr      string
 	}{
 		{
 			name:         "returns all routes for redfish/Panduit",
-			protocol:     Redfish,
+			protocol:     model.Redfish,
 			manufacturer: "Panduit",
 			wantRoutes: []string{
 				"/redfish/v1/PowerEquipment/RackPDUs/#/Branches/#",
@@ -110,7 +116,7 @@ func TestGetRoutes(t *testing.T) {
 		},
 		{
 			name:         "returns error for protocol without filters",
-			protocol:     SNMP,
+			protocol:     model.SNMP,
 			manufacturer: "Panduit",
 			wantErr:      "unknown protocol",
 		},
@@ -122,7 +128,7 @@ func TestGetRoutes(t *testing.T) {
 		},
 		{
 			name:         "returns error for unknown manufacturer",
-			protocol:     Redfish,
+			protocol:     model.Redfish,
 			manufacturer: "Unknown",
 			wantErr:      "unknown manufacturer",
 		},
@@ -152,20 +158,20 @@ func TestGetRules(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		protocol     protocol
+		protocol     model.Protocol
 		manufacturer string
 		want         map[string]map[ID]Rule
 		wantErr      string
 	}{
 		{
 			name:         "returns rules keyed by route for redfish/Panduit",
-			protocol:     Redfish,
+			protocol:     model.Redfish,
 			manufacturer: "Panduit",
 			want:         wantExampleRedfishPanduitRules,
 		},
 		{
 			name:         "returns error for protocol without filters",
-			protocol:     SNMP,
+			protocol:     model.SNMP,
 			manufacturer: "Panduit",
 			wantErr:      "unknown protocol",
 		},
@@ -193,7 +199,7 @@ func TestGetRule(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		protocol     protocol
+		protocol     model.Protocol
 		manufacturer string
 		ruleID       ID
 		want         Rule
@@ -201,7 +207,7 @@ func TestGetRule(t *testing.T) {
 	}{
 		{
 			name:         "returns matching rule by key",
-			protocol:     Redfish,
+			protocol:     model.Redfish,
 			manufacturer: "Panduit",
 			want: Rule{
 				Key:    "power_factor",
@@ -213,7 +219,7 @@ func TestGetRule(t *testing.T) {
 		},
 		{
 			name:         "resolves YAML alias labels",
-			protocol:     Redfish,
+			protocol:     model.Redfish,
 			manufacturer: "Panduit",
 			want: Rule{
 				Key:    "frequency_hz",
@@ -225,14 +231,14 @@ func TestGetRule(t *testing.T) {
 		},
 		{
 			name:         "returns error for unknown rule",
-			protocol:     Redfish,
+			protocol:     model.Redfish,
 			manufacturer: "Panduit",
 			ruleID:       "does_not_exist",
 			wantErr:      "unknown rule",
 		},
 		{
 			name:         "returns error for unknown manufacturer",
-			protocol:     Redfish,
+			protocol:     model.Redfish,
 			manufacturer: "Unknown",
 			ruleID:       "irrelevant",
 			wantErr:      "unknown manufacturer",
@@ -273,7 +279,7 @@ func TestBuildFilterFile(t *testing.T) {
 	}{
 		{
 			name: "unique (key, labels) within a route passes",
-			raw: rawFilterFile{Filters: rawFilters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{model.Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{route: {
 						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
@@ -284,7 +290,7 @@ func TestBuildFilterFile(t *testing.T) {
 		},
 		{
 			name: "same key with different labels within a route passes",
-			raw: rawFilterFile{Filters: rawFilters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{model.Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{route: {
 						{Key: "power_watts", Labels: map[string]string{"line": "L1"}},
@@ -295,7 +301,7 @@ func TestBuildFilterFile(t *testing.T) {
 		},
 		{
 			name: "same (key, labels) across different routes passes",
-			raw: rawFilterFile{Filters: rawFilters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{model.Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{
 						route:        {{Key: "power_watts", Labels: map[string]string{"id": ".Id"}}},
@@ -306,7 +312,7 @@ func TestBuildFilterFile(t *testing.T) {
 		},
 		{
 			name: "duplicate (key, labels) within a route fails",
-			raw: rawFilterFile{Filters: rawFilters{Redfish: {
+			raw: rawFilterFile{Filters: rawFilters{model.Redfish: {
 				"Panduit": {
 					Rules: map[string][]Rule{route: {
 						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
@@ -315,6 +321,17 @@ func TestBuildFilterFile(t *testing.T) {
 				},
 			}}},
 			wantErr: "duplicate rule",
+		},
+		{
+			name: "unknown protocol fails",
+			raw: rawFilterFile{Filters: rawFilters{"bogus": {
+				"Panduit": {
+					Rules: map[string][]Rule{route: {
+						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
+					}},
+				},
+			}}},
+			wantErr: "unknown protocol",
 		},
 	}
 
@@ -394,9 +411,9 @@ func TestConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 
 			for range 100 {
-				_, _ = GetRoutes(Redfish, "Panduit")
-				_, _ = GetRules(Redfish, "Panduit")
-				_, _ = GetRule(Redfish, "Panduit", "power_factor")
+				_, _ = GetRoutes(model.Redfish, "Panduit")
+				_, _ = GetRules(model.Redfish, "Panduit")
+				_, _ = GetRule(model.Redfish, "Panduit", "power_factor")
 			}
 		}()
 	}

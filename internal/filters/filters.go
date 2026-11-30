@@ -8,6 +8,7 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/cloudoperators/rootstock/internal/model"
 	"gopkg.in/yaml.v3"
 )
 
@@ -17,28 +18,12 @@ var (
 )
 
 const (
-	// SNMP identifies SNMP-based filters.
-	SNMP protocol = "snmp"
-	// Redfish identifies Redfish-based filters.
-	Redfish protocol = "redfish"
-
 	// Label names injected into every rule by Update to identify the rule's
 	// origin within the filter definition.
 	LabelProtocol     = "protocol"
 	LabelManufacturer = "manufacturer"
 	LabelRoute        = "route"
 )
-
-type protocol string
-
-func (p protocol) valid() bool {
-	switch p {
-	case SNMP, Redfish:
-		return true
-	default:
-		return false
-	}
-}
 
 // ID uniquely identifies a Rule within a route. It is derived from the rule's
 // key and its full (origin-label-injected) label set.
@@ -77,12 +62,17 @@ func Update(filterContent []byte) error {
 }
 
 // buildFilterFile converts the raw, label-injected filter definition into the
-// id-keyed representation. It returns an error when two rules within the same
-// route share the same id (i.e. the same (key, labels) combination).
+// id-keyed representation. It returns an error when the definition references an
+// unknown protocol, or when two rules within the same route share the same id
+// (i.e. the same (key, labels) combination).
 func buildFilterFile(raw rawFilterFile) (filterFile, error) {
 	out := filterFile{Filters: make(filters, len(raw.Filters))}
 
 	for protocol, manufacturers := range raw.Filters {
+		if !protocol.Valid() {
+			return filterFile{}, fmt.Errorf("unknown protocol %q", protocol)
+		}
+
 		outManufacturers := make(map[string]manufacturerFilters, len(manufacturers))
 
 		for manufacturer, mf := range manufacturers {
@@ -134,7 +124,7 @@ func IsEmpty() bool {
 
 // GetRules returns the rules for the given protocol and manufacturer, keyed by
 // route URI and then by rule id.
-func GetRules(protocol protocol, manufacturer string) (map[string]map[ID]Rule, error) {
+func GetRules(protocol model.Protocol, manufacturer string) (map[string]map[ID]Rule, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
 		return nil, err
@@ -148,13 +138,13 @@ func GetRules(protocol protocol, manufacturer string) (map[string]map[ID]Rule, e
 	return res, nil
 }
 
-func GetRuleByNameLabel(protocol protocol, manufacturer, name string, labels map[string]string) (Rule, error) {
+func GetRuleByNameLabel(protocol model.Protocol, manufacturer, name string, labels map[string]string) (Rule, error) {
 	return GetRule(protocol, manufacturer, RuleID(name, labels))
 }
 
 // GetRule returns the first rule whose key matches rule for the given protocol
 // and manufacturer, searching across all routes.
-func GetRule(protocol protocol, manufacturer string, id ID) (Rule, error) {
+func GetRule(protocol model.Protocol, manufacturer string, id ID) (Rule, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
 		return Rule{}, err
@@ -176,7 +166,7 @@ type filterFile struct {
 	Filters filters
 }
 
-type filters map[protocol]map[string]manufacturerFilters
+type filters map[model.Protocol]map[string]manufacturerFilters
 
 type manufacturerFilters struct {
 	Metadata string
@@ -190,7 +180,7 @@ type rawFilterFile struct {
 	Filters rawFilters `yaml:"filters"`
 }
 
-type rawFilters map[protocol]map[string]rawManufacturerFilters
+type rawFilters map[model.Protocol]map[string]rawManufacturerFilters
 
 type rawManufacturerFilters struct {
 	Metadata string            `yaml:"metadata"`
@@ -222,7 +212,7 @@ func injectOriginLabels(file rawFilterFile) {
 
 // GetRoutes returns the route URIs defined for the given protocol and
 // manufacturer.
-func GetRoutes(protocol protocol, manufacturer string) ([]string, error) {
+func GetRoutes(protocol model.Protocol, manufacturer string) ([]string, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
 		return nil, err
@@ -238,11 +228,7 @@ func GetRoutes(protocol protocol, manufacturer string) ([]string, error) {
 
 // lookup resolves the manufacturer definition for the given protocol and
 // manufacturer, returning a descriptive error when either is unknown.
-func lookup(protocol protocol, manufacturer string) (manufacturerFilters, error) {
-	if !protocol.valid() {
-		return manufacturerFilters{}, fmt.Errorf("unknown protocol %q", protocol)
-	}
-
+func lookup(protocol model.Protocol, manufacturer string) (manufacturerFilters, error) {
 	lock.RLock()
 	defer lock.RUnlock()
 

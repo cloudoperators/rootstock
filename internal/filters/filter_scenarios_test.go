@@ -3,7 +3,11 @@
 
 package filters
 
-import "maps"
+import (
+	"maps"
+
+	"github.com/cloudoperators/rootstock/internal/model"
+)
 
 const (
 	metricsRoute  = "/redfish/v1/PowerEquipment/RackPDUs/#/Metrics"
@@ -164,6 +168,19 @@ const filterContentDuplicateRule = `filters:
             type: gauge
 `
 
+// filterContentUnknownProtocol declares a protocol that is not one of the known
+// protocols, which buildFilterFile rejects.
+const filterContentUnknownProtocol = `filters:
+  bogus:
+    Panduit:
+      metadata: /bogus
+      rules:
+        /bogus/metrics:
+          - key: power_watts
+            value: .PowerWatts.Reading
+            type: gauge
+`
+
 // rulesByID keys the given rules by their id, mirroring how Update stores rules
 // within a route. It panics on a duplicate id so test data stays unambiguous.
 func rulesByID(rules ...Rule) map[ID]Rule {
@@ -183,7 +200,7 @@ func rulesByID(rules ...Rule) map[ID]Rule {
 // wantMultiManuf is the fully-resolved filterConfig expected after parsing
 // filterContentMultiManuf, including the origin labels injected by Update.
 var wantMultiManuf = filterFile{Filters: filters{
-	Redfish: {
+	model.Redfish: {
 		"Panduit": manufacturerFilters{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
 			Rules: map[string]map[ID]Rule{
@@ -193,7 +210,7 @@ var wantMultiManuf = filterFile{Filters: filters{
 						Value: ".PowerWatts.Reading",
 						Type:  "gauge",
 						Labels: map[string]string{
-							LabelProtocol:     string(Redfish),
+							LabelProtocol:     string(model.Redfish),
 							LabelManufacturer: "Panduit",
 							LabelRoute:        metricsRoute,
 						},
@@ -210,7 +227,7 @@ var wantMultiManuf = filterFile{Filters: filters{
 						Value: ".EnergykWh.Reading",
 						Type:  "counter",
 						Labels: map[string]string{
-							LabelProtocol:     string(Redfish),
+							LabelProtocol:     string(model.Redfish),
 							LabelManufacturer: "Raritan",
 							LabelRoute:        metricsRoute,
 						},
@@ -224,7 +241,7 @@ var wantMultiManuf = filterFile{Filters: filters{
 // wantFilterA and wantFilterB are the fully-resolved filterConfig values
 // expected after parsing filterContentA and filterContentB respectively.
 var wantFilterA = filterFile{Filters: filters{
-	Redfish: {
+	model.Redfish: {
 		"Panduit": manufacturerFilters{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
 			Rules: map[string]map[ID]Rule{
@@ -234,7 +251,7 @@ var wantFilterA = filterFile{Filters: filters{
 						Value: ".PowerWatts.Reading",
 						Type:  "gauge",
 						Labels: map[string]string{
-							LabelProtocol:     string(Redfish),
+							LabelProtocol:     string(model.Redfish),
 							LabelManufacturer: "Panduit",
 							LabelRoute:        metricsRoute,
 						},
@@ -246,7 +263,7 @@ var wantFilterA = filterFile{Filters: filters{
 }}
 
 var wantFilterB = filterFile{Filters: filters{
-	SNMP: {
+	model.SNMP: {
 		"APC": manufacturerFilters{
 			Metadata: "/snmp",
 			Rules: map[string]map[ID]Rule{
@@ -256,7 +273,7 @@ var wantFilterB = filterFile{Filters: filters{
 						Value: ".1.3.6.1.4.1.318",
 						Type:  "gauge",
 						Labels: map[string]string{
-							LabelProtocol:     string(SNMP),
+							LabelProtocol:     string(model.SNMP),
 							LabelManufacturer: "APC",
 							LabelRoute:        "/snmp/power",
 						},
@@ -266,7 +283,7 @@ var wantFilterB = filterFile{Filters: filters{
 						Value: ".1.3.6.1.4.1.319",
 						Type:  "counter",
 						Labels: map[string]string{
-							LabelProtocol:     string(SNMP),
+							LabelProtocol:     string(model.SNMP),
 							LabelManufacturer: "APC",
 							LabelRoute:        "/snmp/power",
 						},
@@ -285,7 +302,7 @@ func exampleRuleLabels(route string, extra map[string]string) map[string]string 
 	labels := map[string]string{
 		"uri":             `."@odata.id"`,
 		"id":              ".Id",
-		LabelProtocol:     string(Redfish),
+		LabelProtocol:     string(model.Redfish),
 		LabelManufacturer: "Panduit",
 		LabelRoute:        route,
 	}
