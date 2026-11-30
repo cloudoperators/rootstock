@@ -17,7 +17,10 @@ endif
 
 ## Version setting
 VERSION ?= $(shell sed -n 's/^version:[[:space:]]*//p' VERSION.yaml)
-IMAGE   ?= ghcr.io/cloudoperators/rootstock:dev-$(USER)
+# Lowercase $(USER): the dev tag doubles as a Helm chart version, from which
+# Greenhouse derives RFC 1123 (lowercase-only) Kubernetes object names.
+USER_LC ?= $(shell printf '%s' '$(USER)' | tr '[:upper:]' '[:lower:]')
+IMAGE   ?= ghcr.io/cloudoperators/rootstock:0.0.0-dev-$(USER_LC)
 
 # Integration test mockup server
 # Requires pdu-mockup data at testdata/pdu-mockup (already added to the repo).
@@ -30,14 +33,16 @@ MOCKUP_CONTAINER := redfish-mockup
 
 .PHONY: build test test-unit test-integration test-contract test-performance \
 				mockup-start mockup-stop \
-				lint lint-go lint-md lint-shell \
+				coverage-report \
+				lint lint-go lint-md lint-shell lint-helm \
 				scan \
 				docker-build \
         kind-up kind-deploy kind-% \
-        helm-lint helm-template \
+        helm-template helm-release\
 				generate generate-changelog generate-version \
 				get-version test-changelog \
 				automerge-check \
+				greenhouse-create greenhouse-start-plugin greenhouse-delete \
 				help
 
 # Build
@@ -57,6 +62,8 @@ build: ## Compile a static server binary to bin/
 			-ldflags $(LDFLAGS) \
 			-o bin/rootstock \
 			.
+docker-login: ## Login to the ghcr.io registry with the GITHUB_TOKEN
+	docker login ghcr.io -u $(shell gh api user --jq .login) -p ${GITHUB_TOKEN}
 
 docker-build: ## Build the container image for rootstock
 	@echo "$(green) building docker image$(reset)"
@@ -82,6 +89,14 @@ test-unit: ## Run unit tests with race detection and coverage
 	go tool cover -func=coverage.out -o=coverage.summary
 
 test: test-unit ## Alias for test-unit
+
+COVERAGE_FILE ?= coverage.out
+
+coverage-report: ## Render the coverage report via hack/coverage_report.sh (requires coverage.out)
+	@hack/coverage_report.sh \
+		--target-branch main \
+		--coverage-file $(COVERAGE_FILE) \
+		--cli-version v1.5.0 # renovate: datasource=github-releases depName=fgrosse/go-coverage-report
 
 test-integration: mockup-start ## Start mockup server, run integration tests, stop server
 	@echo "$(green) integration testing$(reset)"
@@ -135,14 +150,13 @@ lint-md: ## Run prettier for markdown files
 	npx --yes prettier --prose-wrap always --write "**/*.md"
 
 lint-shell: ## Run shellcheck on shell scripts
-	find . -name '*.sh' -not -path './.git/*' -print0 | xargs -r -0 shellcheck
+	find . -name '*.sh' -not -path './.git/*' -not -path './tmp/*' -print0 | xargs -r -0 shellcheck
 
-lint: lint-go lint-md lint-shell ## Run all linters (alias)
+lint-helm: ## Lint the Helm chart
+	helm lint k8s_configuration/chart
+
+lint: lint-go lint-md lint-shell lint-helm ## Run all linters (alias)
 	go mod tidy
-
-scan: ## Run security vulnerability scan
-	@echo "TODO: CodeQL scanning runs in CI via GitHub Actions shared-codeql workflow"
-	@echo "TODO: add local scanning tool here?"
 
 # Release
 generate: ## run general all file generation
@@ -152,7 +166,7 @@ generate-version: ## Bump version in VERSION.yaml
 	@hack/update_version.sh
 
 generate-changelog: ## Update the local CHANGELOG.md file
-	@hack/update_changelog.sh && $(MAKE) lint-md
+	@hack/update_changelog.sh --repo-dir $(CURDIR) --config $(CURDIR)/cliff.toml && $(MAKE) lint-md
 
 get-version: ## Prints out the current version as presented in the VERSION.yaml file
 	@echo $(VERSION)
@@ -176,9 +190,8 @@ automerge-check: ## Check PR eligibility for automerge (GitHub Actions only)
 # mirror CHART_RELEASE/CHART_NAMESPACE).
 KIND_CONTROL := IMAGE=$(IMAGE) hack/kind/control.sh
 
-helm-lint: ## Lint the Helm chart
-	@echo "$(green) helm lint$(reset)"
-	helm lint k8s_configuration/chart
+helm-release: ## Package the Helm chart and publish it to the OCI registry (assumes 'helm registry login')
+	@hack/helm_release.sh $(ARGS)
 
 helm-template: ## Render the Helm chart to stdout
 	@helm template k8s_configuration/chart
@@ -192,6 +205,30 @@ kind-up: kind-create kind-prepare kind-deploy ## Create kind cluster and deploy 
 kind-%: ## Execute command $* for the kind cluster - commands: [create, delete, prepare, deploy, validate, cleanup]
 	@echo "$(green) executing command: $(KIND_CONTROL) $*$(reset)"
 	@$(KIND_CONTROL) $*
+
+# ---------------------------------------------------------------------------
+# Local Greenhouse-in-kind environment
+# Requires: docker, kind, kubectl, helm, yq, go, git, jq
+#
+# greenhouse-create:       bootstrap admin+remote clusters, zot registry, demo org
+# greenhouse-plugin: 			 package+push chart, apply PluginDefinition, assert READY
+# greenhouse-delete:       delete clusters, registry, and workdir
+# ---------------------------------------------------------------------------
+
+greenhouse-create: ## Bootstrap a local Greenhouse-in-kind environment
+	@hack/greenhouse/control.sh create
+
+greenhouse-plugin: ## Start the rootstock Plugin in Greenhouse dev env
+	@hack/greenhouse/plugin_control.sh create
+
+greenhouse-plugin-delete: ## Delete the rootstock Plugin in Greenhouse dev env
+	@hack/greenhouse/plugin_control.sh delete
+
+greenhouse-plugin-full: ## Start the rootstock Plugin with full deployment verification
+	@hack/greenhouse/plugin_control.sh create --with-plugin
+
+greenhouse-delete: ## Tear down the local Greenhouse-in-kind environment
+	@hack/greenhouse/control.sh delete
 
 # Build everything that is necessary for testing prometheus locally
 prometheus-local-setup: build mockup-start prometheus-collector-start

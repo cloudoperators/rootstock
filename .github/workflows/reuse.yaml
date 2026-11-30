@@ -6,6 +6,10 @@ name: REUSE Compliance Check
 
 on: [pull_request]
 
+permissions: {}
+
 jobs:
   reuse:
-    uses: cloudoperators/common/.github/workflows/shared-reuse.yaml@main
+    permissions:
+      contents: read
+    uses: cloudoperators/common/.github/workflows/shared-reuse.yaml@9cb36139de44212c098042fa6a9a0b3e811b2b63 # main

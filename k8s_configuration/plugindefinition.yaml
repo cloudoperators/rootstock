@@ -7,9 +7,6 @@
 # below points at a published chart; update repository/version to match your
 # release (e.g. an OCI registry such as oci://ghcr.io/cloudoperators/charts).
 #
-# The Redfish password is modelled as a `secret`-type option. In a Plugin CR it
-# is supplied via optionValues[].valueFrom.secret{name,key}, which Greenhouse
-# projects into the pod as the mounted credentials file the chart expects.
 apiVersion: greenhouse.sap/v1alpha1
 kind: PluginDefinition
 metadata:
@@ -22,7 +19,7 @@ spec:
     exposes Prometheus metrics using a multi-target probe pattern.
   helmChart:
     name: rootstock
-    repository: oci://ghcr.io/cloudoperators/charts
+    repository: oci://ghcr.io/cloudoperators/rootstock/charts
     version: 0.1.0
   options:
     - name: image.repository
@@ -31,7 +28,7 @@ spec:
       required: false
       default: "ghcr.io/cloudoperators/rootstock"
     - name: image.tag
-      description: Container image tag. Defaults to the chart appVersion when empty.
+      description: Container image tag. Defaults to the chart version when empty.
       type: string
       required: false
     - name: image.pullPolicy
@@ -39,22 +36,22 @@ spec:
       type: string
       required: false
       default: IfNotPresent
-    - name: redfish.username
-      displayName: Redfish username
-      description: Username used for Redfish session authentication.
+    - name: rootstock.redfish.existingSecret
+      description: Kubernetes image pull policy for rootstock.
       type: string
-      required: true
-      default: "redfish"
-    - name: redfish.password
-      displayName: Redfish password
-      description: >-
-        Password for Redfish authentication. Supply via valueFrom.secret so it
-        is mounted into the pod as a file (never set as an environment variable).
-      type: secret
-      required: true
+      required: false
+      default: IfNotPresent
     - name: serviceMonitor.enabled
       displayName: Enable ServiceMonitor
       description: Create a Prometheus Operator ServiceMonitor for /metrics.
+      type: bool
+      required: false
+      default: false
+    - name: snmpExporter.enabled
+      displayName: Enable SNMP Exporter sidecar
+      description: >-
+        Deploy SNMP exporter as a sidecar container for monitoring network
+        devices via SNMP. Exposes port 9116 with /snmp endpoint.
       type: bool
       required: false
       default: false

@@ -20,7 +20,7 @@ make build              # compile static binary to bin/rootstock
 make docker-build       # build container image (auto-detects arch)
 
 # Test
-make test               # unit tests with race detection and coverage
+make test               # alias for test-unit (unit tests with race detection and coverage)
 make test-integration   # starts Redfish mockup container, runs integration tests, stops container
 make test-changelog     # run changelog generation test suite
 
@@ -28,10 +28,11 @@ make test-changelog     # run changelog generation test suite
 go test -tags=integration ./internal/redfish/... -run '^TestLogin$' -v
 
 # Lint (use the golangci-lint version selected in .github/workflows/ci.yaml)
-make lint               # runs golangci-lint --fix, prettier on markdown, go mod tidy
-make lint-go            # Go only
-make lint-md            # markdown only
-make lint-shell         # shell scripts only
+make lint               # lint-go + lint-md + lint-shell + lint-helm, then go mod tidy
+make lint-go            # golangci-lint run --fix
+make lint-md            # prettier on markdown
+make lint-shell         # shellcheck on shell scripts
+make lint-helm          # helm lint on the chart
 
 # Run locally (after 1-time setup in docs/local_development.md)
 cat > ./tmp/redfish_pdus.yaml <<'EOF'
@@ -54,6 +55,16 @@ make prometheus-local-cleanup
 make generate-changelog     # regenerates CHANGELOG.md from git history via git-cliff
 make generate-version       # bumps VERSION.yaml to match
 ```
+
+### Required commands for linting and testing
+
+Always use these commands:
+
+- For all linting, run `make lint`.
+- For markdown linting, run `make lint-md`.
+- For shell linting, run `make lint-shell`.
+- For Go linting, run `make lint-go`.
+- For testing, run `make test`. (`make test` is the alias for `make test-unit`)
 
 ## Architecture
 
@@ -81,6 +92,7 @@ cmd/                                 Cobra CLI wiring
   new.go                             root command, viper config, logger setup
   run.go                             `run` subcommand; watches redfish_pdus.yaml; owns server lifecycle
   mountfile.go                       live-reloading file watcher (fsnotify) used for credentials
+  utils.go                           CLI parameter helper (flag/env/config binding via viper)
 internal/
   communication/rest/server.go       chi HTTP server; /probe, /metrics, /healthz, /ready
   collectors/prometheus/collector.go prometheus.Collector implementation; calls redfish.Client
@@ -127,8 +139,14 @@ linted with `//nolint:gosec`.
 
 ## CI / release pipeline
 
-- **CI** runs on every PR: Go tests, golangci-lint, and REUSE compliance. The
-  CodeQL workflow currently runs only a placeholder; scanning is not enabled.
+- **CI** runs on every PR: Go tests, golangci-lint, and REUSE compliance.
+- **CodeQL** ([.github/workflows/codeql.yaml](.github/workflows/codeql.yaml))
+  runs real Go security scanning via the shared reusable workflow
+  `cloudoperators/common/.github/workflows/shared-codeql.yaml@main` (with
+  `autobuild: true`, Go 1.27). It triggers on push to `main`, on PRs
+  (opened/synchronize/reopened), and on a weekly schedule (Mondays 08:20 UTC).
+  Code scanning alerts auto-close once a post-merge analysis on `main` no longer
+  detects the issue.
 - **Automerge**
   ([.github/workflows/automerge.yaml](.github/workflows/automerge.yaml))
   triggers when CI + CodeQL + REUSE all pass **and** a PR has an approved
@@ -165,27 +183,92 @@ See [cmd/mountfile_test.go](cmd/mountfile_test.go) for a canonical example.
 
 ## Shell script conventions
 
-### Logging
+### Shared helpers (`hack/_helper.sh`)
 
-Every shell script must define these color constants and log helpers near the
-top (after `set -euo pipefail`):
+All scripts under `hack/` must **source** [hack/\_helper.sh](hack/_helper.sh)
+rather than redefining the shared logging, `die`, and command-runner helpers
+inline. Source it near the top, right after `set -euo pipefail`:
 
 ```sh
-HC="\033[1m"
-FMAG="\033[35m"
-GREEN="\033[1;32m"
-NC="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../_helper.sh"
+```
 
+Adjust the relative path to reach `hack/_helper.sh` from the script's location
+(e.g. `../_helper.sh` for scripts one level deep like `hack/kind/`). The file is
+meant to be sourced, not executed, and guards against repeated sourcing, so
+scripts that source each other will not redefine anything.
+
+Sourcing `_helper.sh` provides:
+
+- The color constants (`HC`, `FMAG`, `GREEN`, `YELLOW`, `RED`, `NC`).
+- The logging helpers `log_debug` / `log_info` / `log_warn` / `log_error`.
+- `die` — logs an error via `log_error` and exits non-zero.
+- The command runners `_exec` and `_exec_output` (see below).
+
+Do **not** re-declare any of these in individual scripts; rely on the sourced
+versions so behavior stays consistent.
+
+### Logging
+
+The log helpers provided by `_helper.sh` are:
+
+```sh
 log_debug() { if [ "${DEBUG:-false}" = "true" ]; then printf "${HC}${FMAG}[.]${NC} %s\n" "$*" >&2; fi; }
 log_info()  { printf "${GREEN}[+]${NC} %s\n" "$*" >&2; }
+log_warn()  { printf "${YELLOW}[!]${NC} %s\n" "$*" >&2; }
+log_error() { printf "${RED}[error]${NC} %s\n" "$*" >&2; }
 ```
 
 - `log_debug` — bold-magenta `[.]` prefix; no-ops unless `DEBUG=true`; always
   writes to stderr.
 - `log_info` — bold-green `[+]` prefix; always prints; always writes to stderr.
+- `log_warn` — bold-yellow `[!]` prefix; always prints; always writes to stderr.
+- `log_error` — bold-red `[error]` prefix; always prints; always writes to
+  stderr.
 
 Never use bare `echo` for diagnostic or status output; use these helpers
 exclusively.
+
+### Command runners
+
+Use `_exec` / `_exec_output` from `_helper.sh` to run external commands so
+failures are reported consistently (the failed command is printed in red and its
+exit status propagated). When `DEBUG=true`, `_exec` also logs the command before
+running it.
+
+#### `_exec cmd [args...]`
+
+Runs a command, reporting failures consistently.
+
+- **Arguments:** the command and its arguments. With **multiple** arguments the
+  command is executed directly (no shell, verbatim args — no word-splitting or
+  glob expansion). With a **single** argument the string is run through
+  `bash -c`, enabling pipes, redirects, and command substitution.
+- **Behavior:** logs `exec: <cmd>` via `log_debug` when `DEBUG=true`. On a
+  non-zero exit, logs the failed command in red via `log_error`.
+- **Returns:** the command's exit status (non-zero on failure).
+
+```sh
+_exec kubectl apply -f "$file"                      # direct, verbatim args
+_exec "kubectl get pods | grep rootstock >/dev/null"  # single string → bash -c
+```
+
+#### `_exec_output VAR cmd [args...]`
+
+Runs a command via `_exec` and captures its stdout.
+
+- **Arguments:** `VAR` — the name of the variable to assign stdout to; followed
+  by the command and its arguments. The single-argument `bash -c` form applies
+  to the command portion too.
+- **Behavior:** on success, assigns the command's stdout to `VAR` (via
+  `printf -v`). On failure, `VAR` is left unset and the error is reported by
+  `_exec`.
+- **Returns:** the command's exit status (non-zero on failure).
+
+```sh
+_exec_output NS "echo '$doc' | yq -r '.metadata.namespace'"
+echo "namespace is $NS"
+```
 
 ### Structure
 
@@ -203,13 +286,7 @@ Scripts must follow this structure:
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
-HC="\033[1m"
-FMAG="\033[35m"
-GREEN="\033[1;32m"
-NC="\033[0m"
-
-log_debug() { if [ "${DEBUG:-false}" = "true" ]; then printf "${HC}${FMAG}[.]${NC} %s\n" "$*" >&2; fi; }
-log_info()  { printf "${GREEN}[+]${NC} %s\n" "$*" >&2; }
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../_helper.sh"
 
 usage() {
   cat <<EOF
@@ -259,6 +336,8 @@ Rules:
 - The `--help` flag must print a usage block that names every flag and its
   corresponding env var.
 - Default values belong in `main()`, not scattered across helper functions.
+- Lines must not exceed 120 characters. Break long strings by building them in a
+  local variable across multiple lines before use.
 
 ## REUSE / licensing
 
