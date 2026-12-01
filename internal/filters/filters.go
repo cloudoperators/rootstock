@@ -128,6 +128,7 @@ func GetMetaRoute(protocol model.Protocol, manufacturer string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+
 	return m.Metadata, nil
 }
 
