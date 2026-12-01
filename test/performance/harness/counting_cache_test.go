@@ -16,6 +16,12 @@ import (
 	"github.com/cloudoperators/rootstock/test/performance/harness"
 )
 
+// Throughput measures finished writes, not how many PDU entries remain in the cache.
+// Counting entries would report one operation instead of 400; unsafe concurrent updates could lose counts.
+// This also catches `NewCountingCache()` failing to create storage or ignoring the supplied cache.
+//
+// Check that results are stored in an automatically created cache or the cache we provide.
+// Every finished write must count, even when several producers replace the same PDU's cached result.
 func TestCountingCachePublications(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -40,6 +46,7 @@ func TestCountingCachePublications(t *testing.T) {
 			require.ErrorIs(t, err, cache.ErrCacheNotFound)
 
 			var wg sync.WaitGroup
+			// All producers write to the same PDU key, so each new result replaces the previous one.
 			for producer := range tc.producers {
 				wg.Go(func() {
 					for i := range tc.perProducer {
@@ -50,6 +57,7 @@ func TestCountingCachePublications(t *testing.T) {
 				})
 			}
 
+			// Wait for all writes before checking the count; one remaining cache entry must still count as many writes.
 			wg.Wait()
 			assert.Equal(t, tc.wantCount, counted.Count())
 			got, err := counted.Get("a")
@@ -58,6 +66,7 @@ func TestCountingCachePublications(t *testing.T) {
 			assert.Positive(t, got.SubmissionID)
 
 			if tc.providedCache {
+				// Check that the wrapper stored the result in the supplied cache, not separate storage.
 				stored, err := backend.Get("a")
 				require.NoError(t, err)
 				assert.Equal(t, got, stored)
@@ -66,6 +75,15 @@ func TestCountingCachePublications(t *testing.T) {
 	}
 }
 
+// Each batch needs its own completion signal based only on its new writes.
+// Counting earlier writes could stop timing too soon; failing to signal an empty batch could cause a timeout.
+// Several writers closing the same channel could panic. Replacing an unfinished batch's notification
+// could leave its caller waiting, while rejecting a new batch after completion would prevent further runs.
+//
+// Check that `Expect()` signals completion after the requested number of new writes.
+// An empty batch completes immediately, and earlier writes do not count toward a new batch.
+// Several producers must still produce the correct total and completion signal.
+// Reject a new batch while one is unfinished, but allow it after the previous batch completes.
 func TestCountingCacheBatchCompletion(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -79,19 +97,23 @@ func TestCountingCacheBatchCompletion(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			counted := harness.NewCountingCache(nil)
+			// Store an earlier result to check that new batches count only writes made after `Expect()`.
 			counted.Set("a", harness.CachedResult{})
 
+			// Run two batches on the same cache to check that a completed notification can be replaced.
 			for range 2 {
 				done, err := counted.Expect(tc.count)
 				require.NoError(t, err)
 
 				if tc.count > 0 {
+					// Check without waiting: the earlier result must not have closed `done`.
 					select {
 					case <-done:
 						t.Fatal("old publications satisfied a new batch")
 					default:
 					}
 
+					// A second batch must be rejected while this batch still needs writes.
 					_, err := counted.Expect(1)
 					require.ErrorContains(t, err, "pending")
 				}
@@ -99,6 +121,7 @@ func TestCountingCacheBatchCompletion(t *testing.T) {
 				before := counted.Count()
 
 				var wg sync.WaitGroup
+				// Producers take turns through the submission positions, writing exactly `tc.count` results in total.
 				for producer := range tc.producers {
 					wg.Go(func() {
 						for i := uint64(producer); i < tc.count; i += uint64(tc.producers) {
@@ -107,12 +130,14 @@ func TestCountingCacheBatchCompletion(t *testing.T) {
 					})
 				}
 
+				// An empty batch should already be complete; other batches must finish within the time limit.
 				select {
 				case <-done:
 				case <-time.After(time.Second):
 					t.Fatal("batch completion was not signaled")
 				}
 
+				// The notification may arrive before producer goroutines exit, so join them before the final check.
 				wg.Wait()
 				assert.Equal(t, tc.count, counted.Count()-before)
 			}
@@ -128,11 +153,18 @@ type blockingCache struct {
 }
 
 func (c blockingCache) Set(key string, result harness.CachedResult) {
+	// Tell the test storage has been reached, then pause before actually storing the result.
 	close(c.entered)
 	<-c.release
 	c.Cache.Set(key, result)
 }
 
+// Starting a write is not the same as finishing it; the pause makes that difference visible to the test.
+// Counting before the underlying `Set()` returns could let the benchmark stop while storage is unfinished,
+// making throughput look higher than it really is.
+//
+// Pause a cache write and check that the result is not yet readable, counted, or reported as batch completion.
+// After storage finishes, the result must be readable, the count must increase, and the batch must be complete.
 func TestCountingCacheStorageCompletion(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -152,7 +184,9 @@ func TestCountingCacheStorageCompletion(t *testing.T) {
 
 			var once sync.Once
 
+			// Both normal completion and cleanup call `unblock()`; `once` keeps them from closing `release` twice.
 			unblock := func() { once.Do(func() { close(release) }) }
+			// Release the blocked write even if an assertion stops the test early.
 			defer unblock()
 
 			counted := harness.NewCountingCache(blockingCache{
@@ -163,14 +197,17 @@ func TestCountingCacheStorageCompletion(t *testing.T) {
 
 			finished := make(chan struct{})
 
+			// Write in another goroutine so the test can inspect the cache while storage is paused.
 			go func() { counted.Set("a", tc.result); close(finished) }()
 
+			// Wait until the write reaches the pause; otherwise the checks could run before storage even starts.
 			select {
 			case <-entered:
 			case <-time.After(time.Second):
 				t.Fatal("storage was not entered")
 			}
 
+			// A started but unfinished write must neither increase the count nor finish the batch.
 			assert.Equal(t, tc.wantBefore, counted.Count())
 
 			select {
@@ -181,6 +218,7 @@ func TestCountingCacheStorageCompletion(t *testing.T) {
 
 			_, err = counted.Get("a")
 			require.ErrorIs(t, err, cache.ErrCacheNotFound)
+			// Allow storage to finish, then wait for `Set()` to return before checking its effects.
 			unblock()
 
 			select {
@@ -189,6 +227,7 @@ func TestCountingCacheStorageCompletion(t *testing.T) {
 				t.Fatal("storage did not finish")
 			}
 
+			// Now the write must be counted, `done` must be closed, and the stored result must be readable.
 			assert.Equal(t, tc.wantAfter, counted.Count())
 
 			select {
@@ -213,12 +252,20 @@ type recordingCache struct {
 
 func (c *recordingCache) Set(key string, result harness.CachedResult) {
 	c.Cache.Set(key, result)
+	// Workers may write together; protect the per-submission record while updating it.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	// Keep a separate tally for each submission ID, even when its result replaces the same PDU entry.
 	c.publications[result.SubmissionID]++
 }
 
+// A correct total alone could hide one missing submission balanced by another stored twice.
+// Checking each submission ID catches that mistake and IDs lost when readings from the same PDU are reused.
+// This also catches workers losing queued submissions when the queue closes or writing results for an empty queue.
+//
+// Check that one or several real processor workers store each submission exactly once and count every write.
+// Repeated readings from one PDU must keep distinct submission IDs; an empty queue must produce no writes.
 func TestCountingCacheProcessorPublications(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -233,10 +280,12 @@ func TestCountingCacheProcessorPublications(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			input := make(chan processing.Submission, len(tc.ids))
+			// Queue all submissions before starting workers; the buffer holds the whole batch without blocking.
 			for _, id := range tc.ids {
 				input <- processing.Submission{ID: id, Reading: processing.Reading{PDUID: "a"}}
 			}
 
+			// Closing `input` lets workers exit naturally after processing every queued submission.
 			close(input)
 
 			backend := &recordingCache{Cache: cache.New[harness.CachedResult](), publications: make(map[uint64]int)}
@@ -250,10 +299,11 @@ func TestCountingCacheProcessorPublications(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("processor did not finish draining input")
 			}
-			// Done ensures no worker can still modify the recorded publications.
+			// `runtime.Done` ensures no worker can still modify the recorded publications.
 			assert.Equal(t, tc.wantCount, counted.Count())
 			require.Len(t, backend.publications, len(tc.ids))
 
+			// Check each ID as well as the total: a duplicate must not hide a missing submission.
 			for _, id := range tc.ids {
 				assert.Equal(t, 1, backend.publications[id])
 			}

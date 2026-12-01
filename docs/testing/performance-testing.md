@@ -46,6 +46,11 @@ capture.
 
 ## Where to start in the code
 
+[`test/performance/harness/types.go`](../../test/performance/harness/types.go)
+explains the names used throughout the harness: reading, submission, result,
+batch, operation, producer, and worker. It also explains how PDU IDs differ from
+submission IDs. Start there if those terms are unfamiliar.
+
 For the Redfish scenario, read these files in order under `test/performance/`:
 
 1. **`scenarios/redfish_pipeline_test.go`** — the Redfish workload cases,
@@ -65,19 +70,31 @@ its existing cache-based API.
 
 ## How a run works
 
+Solid arrows show the benchmark and harness flow. Dashed arrows show concurrent
+processing and the channel signals that release the harness's waits.
+
 ```mermaid
 flowchart TB
     subgraph Preparation[1. Before timing]
         direction LR
         Inputs[Load fixtures<br/>and prepare readings] --> Workers[Start workers<br/>and finish warm-up]
-        Workers --> Batch[Prepare b.N readings<br/>and hold producers at a gate]
+        Workers --> Batch[Prepare b.N submissions<br/>and hold producers at a gate]
+        Batch --> Target[Set completion target:<br/>current write count + b.N]
     end
 
-    Measured[2. During timing:<br/>release producers and wait<br/>for all b.N cache writes]
+    subgraph Measured[2. During timing]
+        direction LR
+        Begin["Benchmark starts timer;<br/>Batch.Run() opens producer gate"] --> Wait[Harness waits for producer exit,<br/>then cache-completion channel]
+        Wait --> Return["Verify write count;<br/>Batch.Run() returns"]
+        Begin -.-> Producers[Producers send b.N submissions<br/>through the bounded queue]
+        Producers -.-> Writes[Workers process and store results;<br/>CountingCache counts finished writes<br/>and closes channel at target]
+        Producers -.->|Producer-exit channel closes| Wait
+        Writes -.->|Cache-completion channel closes| Wait
+    end
 
     subgraph Finish[3. After timing]
         direction LR
-        Stop[Stop timer<br/>and check outcome] --> Cleanup[Stop and join workers]
+        Stop[Benchmark stops timer<br/>and checks outcome] --> Cleanup[Stop and join workers]
         Cleanup --> Report[Report benchmark results]
     end
 
@@ -86,42 +103,6 @@ flowchart TB
     style Preparation fill:transparent
     style Measured fill:transparent
     style Finish fill:transparent
-```
-
-Producers put readings into the bounded queue while workers consume them
-independently. Producers keep sending their assigned work as queue space becomes
-available. `Batch.Run` returns after all producers finish and every expected
-result has been stored; only then does the benchmark stop its timer.
-
-**Inside the measured batch:** solid arrows show the benchmark's flow; dashed
-arrows show the workers' independent processing and completion signal.
-
-```mermaid
-flowchart TB
-    subgraph Submission[1. Send readings]
-        direction LR
-        Start([Start timer]) --> Release[Release producers]
-        Release --> Submit[Send exactly b.N readings]
-    end
-
-    subgraph Processing[2. Process independently]
-        direction LR
-        Queue[Input queue] -.-> Workers[Workers process readings]
-        Workers -.-> Cache[Store results<br/>and count finished writes]
-        Cache -.-> Signal[Signal once at b.N results]
-    end
-
-    subgraph Completion[3. Finish]
-        direction LR
-        Wait[Wait for producers<br/>and completed writes] --> End([Stop timer])
-    end
-
-    Submission -.->|Readings| Processing
-    Processing -.->|Batch complete| Completion
-    Submission -->|Benchmark waits| Completion
-    style Submission fill:transparent
-    style Processing fill:transparent
-    style Completion fill:transparent
 ```
 
 ## Scenarios

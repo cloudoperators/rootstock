@@ -49,11 +49,11 @@ func BenchmarkRedfishProcessorThroughput(b *testing.B) {
 		{name: "pdus=100/workers=4/producers=8", pdus: 100, workers: 4, producers: 8, queueCapacity: 1024},
 	}
 	for _, scenario := range scenarios {
-		b.Run(scenario.name, func(b *testing.B) {
+		b.Run(scenario.name, func(b *testing.B) { // B for Benchmark
 			load := harness.NewProcessorThroughputHarness(b, harness.ThroughputConfig{
 				WorkerCount: scenario.workers, ProducerCount: scenario.producers, QueueCapacity: scenario.queueCapacity,
 			}, scrapeInputs(b, scenario.pdus))
-			batch, err := load.PrepareBatch(b.Context(), b.N)
+			batch, err := load.PrepareBatch(b.Context(), b.N) // N for iteration counter
 			require.NoError(b, err)
 			b.ReportAllocs()
 			// Completion remains timed: stopping after submission would omit queued processor work.

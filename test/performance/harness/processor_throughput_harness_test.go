@@ -18,7 +18,8 @@ import (
 	"github.com/cloudoperators/rootstock/test/performance/harness"
 )
 
-// Controlled processors exercise measurement failures without changing production code.
+// create test workers that can deliberately skip result writes or block processing.
+// This lets tests check how the harness handles unfinished work without changing the real processor.
 func testProcessor(
 	process func(harness.Submission, cache.Cache[harness.CachedResult]),
 ) harness.StartProcessor {
@@ -67,6 +68,13 @@ func testProcessor(
 	}
 }
 
+// Leftover warm-up work could count toward a measured batch; producers starting early could escape timing.
+// Dividing work unevenly could lose or duplicate submissions, and reusing IDs could hide writes in the record.
+// Allowing overlapping batches or a second `Run()` could mix or repeat work; repeated shutdown could fail.
+//
+// Check that warm-up finishes before setup returns and prepared producers wait for `Run()`.
+// Small and uneven batches must store every submission exactly once across successive batches.
+// Reject overlapping batches, repeated `Run()` calls, and preparation after shutdown; allow repeated `Stop()` calls.
 func TestThroughputBatches(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -138,6 +146,11 @@ func (c *delayedPublicationCache) Set(key string, result harness.CachedResult) {
 	c.Cache.Set(key, result)
 }
 
+// Producers can finish sending while workers are still storing results.
+// If `Run()` waited only for producers, the timer could stop with a write unfinished and overstate throughput.
+//
+// Delay one measured cache write and check that `Run()` cannot finish while storage is blocked.
+// Releasing the write must let the batch finish successfully, with both single and parallel producers.
 func TestThroughputWaitsForStorage(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -200,6 +213,11 @@ func TestThroughputWaitsForStorage(t *testing.T) {
 	}
 }
 
+// Workers could exit while the harness is still running, leaving submissions without stored results.
+// Ignoring that exit could report success or leave `Run()` waiting for work that can no longer finish.
+//
+// Stop the processor after preparing a batch and check that `Run()` reports the unexpected exit.
+// The harness must still shut down successfully after the processor stops.
 func TestThroughputProcessorExit(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -239,6 +257,12 @@ func TestThroughputProcessorExit(t *testing.T) {
 	}
 }
 
+// Accepting zero or negative operation counts could create a meaningless measurement.
+// Ignoring cancellation could start stopped work; producers waiting at the gate could prevent shutdown.
+//
+// Check that `PrepareBatch()` rejects nonpositive counts and an already canceled context.
+// Cancel a prepared batch or stop the harness before `Run()`; both must report cancellation rather than success.
+// Shutdown must also finish while producers are still waiting at the gate.
 func TestThroughputInvalidBatches(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -294,6 +318,12 @@ func TestThroughputInvalidBatches(t *testing.T) {
 	}
 }
 
+// Workers could consume submissions without storing results, or stop consuming and leave producers at a full queue.
+// Accepting partial work would give an invalid measurement; ignoring the deadline could leave `Run()` hanging.
+// Failing to cancel blocked producers and workers could also prevent shutdown.
+//
+// After successful warm-up, make workers skip result writes or stop consuming until cancellation.
+// Check that `Run()` reports the batch deadline and that `Stop()` still joins producers and workers successfully.
 func TestThroughputIncompleteWork(t *testing.T) {
 	cases := []struct {
 		name        string
