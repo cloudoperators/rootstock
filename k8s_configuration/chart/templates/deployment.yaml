@@ -45,6 +45,11 @@ spec:
             - {{ printf "--config=%s/.rootstock.yaml" .Values.rootstock.config.folder | quote }}
           # NOTE: the Redfish password is NEVER passed as an environment
           # variable. It is read exclusively from the mounted file below.
+          {{- if .Values.snmpExporter.enabled }}
+          env:
+            - name: SNMP_EXPORTER_URL
+              value: {{ printf "http://%s-snmp-exporter:%d" (include "rootstock.fullname" .) (.Values.snmpExporter.service.port | int) | quote }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ default 9220 .Values.rootstock.port }}

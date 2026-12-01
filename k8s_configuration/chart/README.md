@@ -100,6 +100,6 @@ kubectl port-forward -n rootstock svc/rootstock-snmp-exporter 9116:9116
 curl "http://localhost:9116/snmp?target=192.168.1.1&module=if_mib"
 ```
 
-Configure it inline under `snmpExporter.config` (an `snmp.yaml` with a `modules`
-wrapper), or point `snmpExporter.configFile` at a file in the chart directory
-(see `files/snmp.yaml` and `files/README.md`).
+Configure it inline under `snmpExporter.config`, which must follow the
+`snmp.yml` format with top-level `auths` and `modules` sections. This is
+rendered into the `snmp.yaml` ConfigMap the exporter reads.

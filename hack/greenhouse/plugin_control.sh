@@ -16,7 +16,7 @@
 #            namespace).
 #
 # Environment (all also settable via --flag; see --help):
-#   SNMP_CONFIG_FILE, VERSION, READY_TIMEOUT, POLL_INTERVAL,
+#   VERSION, READY_TIMEOUT, POLL_INTERVAL,
 #   BUILD_PLATFORM, VALUES_FILE, DEBUG
 # Committed plugindefinition.yaml is NEVER mutated; all rewrites happen on temp copies.
 set -euo pipefail
@@ -88,7 +88,6 @@ main() {
     # Lowercase ${USER} so a mixed-case login (e.g. "I503834") is still valid.
     local user_lc
     user_lc="$(printf '%s' "${USER}" | tr '[:upper:]' '[:lower:]')"
-    SNMP_CONFIG_FILE="${SNMP_CONFIG_FILE:-files/snmp.yaml}"
     VERSION="${VERSION:-0.0.0-dev-${user_lc}}"
     READY_TIMEOUT="${READY_TIMEOUT:-300}"
     POLL_INTERVAL="${POLL_INTERVAL:-5}"
@@ -180,8 +179,6 @@ Commands:
 
 Options:
   --with-plugin                 (create only) Run the full E2E described above.
-  --snmp-config-file FILE       SNMP config file path relative to chart dir
-                                (env: SNMP_CONFIG_FILE, default: files/snmp.yaml)
   --version VERSION             version used for both the rootstock image tag
                                 (ghcr.io/cloudoperators/rootstock:VERSION) and
                                 the deployed Helm chart version; must be valid
@@ -208,7 +205,6 @@ parse_args() {
                 [[ -n "$COMMAND" ]] && { usage; die "multiple commands given: ${COMMAND}, $1"; }
                 COMMAND="$1" ;;
             --with-plugin)       WITH_PLUGIN=true ;;
-            --snmp-config-file)  SNMP_CONFIG_FILE="$2"; shift ;;
             --version)           VERSION="$2"; shift ;;
             --ready-timeout)     READY_TIMEOUT="$2"; shift ;;
             --poll-interval)     POLL_INTERVAL="$2"; shift ;;
@@ -513,7 +509,6 @@ run_plugin_e2e() {
       (.spec.optionValues[] | select(.name == \"image.tag\").value) = \"${zot_reg_rootstock_image##*:}\" |
       .spec.optionValues += [
         {\"name\": \"snmpExporter.enabled\", \"value\": true},
-        {\"name\": \"snmpExporter.configFile\", \"value\": \"${SNMP_CONFIG_FILE}\"},
         {\"name\": \"snmpExporter.image.repository\", \"value\": \"${zot_reg_snmp_exp_image%:*}\"},
         {\"name\": \"snmpExporter.image.tag\", \"value\": \"${zot_reg_snmp_exp_image##*:}\"},
         {\"name\": \"testConnection.image.repository\", \"value\": \"${zot_reg_curl_image%:*}\"},

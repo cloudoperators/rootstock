@@ -53,6 +53,11 @@ rootstock:
   # Timeout for scraping upstream Redfish APIs. Maps to --scrape-timeout.
   scrape:
     timeout: 30s
+  # URL of the SNMP exporter for proxying SNMP probe requests.
+  # Auto-set via SNMP_EXPORTER_URL env var when snmpExporter.enabled is true.
+  # Override here only when using an externally-deployed SNMP exporter.
+  snmp:
+    exporterURL: ""
 
 redfish:
   access: {pdu1: {username: redfish, password: changeThis}}
@@ -153,7 +158,7 @@ global:
 # exporter as a separate deployment for monitoring network devices via SNMP.
 snmpExporter:
   # Enable/disable the SNMP exporter deployment
-  enabled: false
+  enabled: true
 
   # Number of replicas for the SNMP exporter deployment
   replicaCount: 1
@@ -205,17 +210,21 @@ snmpExporter:
   tolerations: []
 
   # SNMP exporter configuration
-  # Option 1: Use a local file (recommended for complex configs)
-  # Uncomment to use files/snmp.yaml instead of inline config
-  # configFile: "files/snmp.yaml"
-
-  # Option 2: Inline configuration (default)
-  # The default config includes common MIBs (if_mib, etc.)
-  # Override this with your custom snmp.yml configuration
+  # Rendered verbatim into the snmp.yaml ConfigMap the exporter reads.
+  # Must follow snmp.yml format with 'auths' and 'modules' at the top level.
+  # snmp_exporter v0.26+ requires authentication parameters under a top-level
+  # 'auths' section (see auth-split-migration.md); without it the exporter
+  # refuses to start with "Configuration is missing Auths".
   # See: https://github.com/prometheus/snmp_exporter/tree/main/generator
   config:
     # Example minimal config - customize as needed
-    # Note: This must follow snmp.yml format with 'modules' at top level
+    auths:
+      public_v2:
+        community: public
+        security_level: noAuthNoPriv
+        auth_protocol: MD5
+        priv_protocol: DES
+        version: 2
     modules:
       if_mib:
         walk:
