@@ -19,11 +19,17 @@ const (
 // Metric is the common output of any scraper before translation into Prometheus metrics.
 type Metric struct {
 	Key       string
-	Value     float64
 	Labels    map[string]string
+	Value     float64
 	Help      string
 	Type      MetricType
 	Timestamp time.Time
+}
+
+func (m *Metric) AddMeta(meta *Metadata) {
+	if meta != nil {
+		maps.Copy(m.Labels, meta.toMap())
+	}
 }
 
 // New returns a metric object. If no timestamp is provided, the current UTC time
@@ -66,11 +72,5 @@ func (p Protocol) Valid() bool {
 		return true
 	default:
 		return false
-	}
-}
-
-func (m *Metric) AddMeta(meta *Metadata) {
-	if meta != nil {
-		maps.Copy(m.Labels, meta.toMap())
 	}
 }

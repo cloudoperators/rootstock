@@ -26,15 +26,6 @@ const (
 	LabelRoute        = "route"
 )
 
-// ID uniquely identifies a Rule within a route. It is derived from the rule's
-// key and its full (origin-label-injected) label set.
-type ID string
-
-// RuleID builds the id for a rule from its key and labels.
-func RuleID(key string, labels map[string]string) ID {
-	return ID(fmt.Sprintf("%s-%+v", key, labels))
-}
-
 // Update parses the given filter definition content and updates the
 // package-local filter representation. It injects the origin labels (protocol,
 // manufacturer, route) into every rule and validates that the combination of
@@ -60,6 +51,15 @@ func Update(filterContent []byte) error {
 	lock.Unlock()
 
 	return nil
+}
+
+// ID uniquely identifies a Rule within a route. It is derived from the rule's
+// key and its full (origin-label-injected) label set.
+type ID string
+
+// RuleID builds the id for a rule from its key and labels.
+func RuleID(key string, labels map[string]string) ID {
+	return ID(fmt.Sprintf("%s-%+v", key, labels))
 }
 
 // buildFilterFile converts the raw, label-injected filter definition into the
@@ -121,6 +121,14 @@ func IsEmpty() bool {
 	}
 
 	return true
+}
+
+func GetMetaRoute(protocol model.Protocol, manufacturer string) (string, error) {
+	m, err := lookup(protocol, manufacturer)
+	if err != nil {
+		return "", err
+	}
+	return m.Metadata, nil
 }
 
 // GetRules returns the rules for the given protocol and manufacturer, keyed by
