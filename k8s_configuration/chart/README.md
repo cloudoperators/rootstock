@@ -67,20 +67,20 @@ operator supports map values.
 
 See [`values.yaml`](./values.yaml) for the full list. Key options:
 
-| Key                                | Default                            | Description                                    |
-| ---------------------------------- | ---------------------------------- | ---------------------------------------------- |
-| `image.repository`                 | `ghcr.io/cloudoperators/rootstock` | Image repository.                              |
-| `image.tag`                        | `""` (chart version)               | Image tag.                                     |
-| `rootstock.redfish.existingSecret` | `""`                               | Pre-created Secret holding credentials.        |
-| `redfish.access`                   | `{pdu1: {username, password}}`     | Inline per-PDU credentials (renders a Secret). |
-| `rootstock.config.folder`          | `/config`                          | Mount dir for config and credentials.          |
-| `rootstock.port`                   | `9220`                             | Container port.                                |
-| `rootstock.log.level`              | `debug`                            | Log level (`debug`, `info`, `warn`, `error`).  |
-| `rootstock.scrape.timeout`         | `30s`                              | Upstream Redfish scrape timeout.               |
-| `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                              |
-| `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.   |
+| Key                                | Default                            | Description                                        |
+| ---------------------------------- | ---------------------------------- | -------------------------------------------------- |
+| `image.repository`                 | `ghcr.io/cloudoperators/rootstock` | Image repository.                                  |
+| `image.tag`                        | `""` (chart version)               | Image tag.                                         |
+| `rootstock.redfish.existingSecret` | `""`                               | Pre-created Secret holding credentials.            |
+| `redfish.access`                   | `{pdu1: {username, password}}`     | Inline per-PDU credentials (renders a Secret).     |
+| `rootstock.config.folder`          | `/config`                          | Mount dir for config and credentials.              |
+| `rootstock.port`                   | `9220`                             | Container port.                                    |
+| `rootstock.log.level`              | `debug`                            | Log level (`debug`, `info`, `warn`, `error`).      |
+| `rootstock.scrape.timeout`         | `30s`                              | Upstream Redfish scrape timeout.                   |
+| `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                                  |
+| `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.       |
 | `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter as a separate deployment. |
-| `snmpExporter.replicaCount`        | `1`                                | Number of SNMP exporter replicas.              |
+| `snmpExporter.replicaCount`        | `1`                                | Number of SNMP exporter replicas.                  |
 
 ## Endpoints
 
@@ -91,8 +91,9 @@ rootstock serves `/healthz`, `/ready`, `/metrics`, and the multi-target
 ## SNMP exporter (optional separate deployment)
 
 When `snmpExporter.enabled=true`, a Prometheus SNMP exporter is deployed as a
-**separate deployment** on port `9116`, serving `/snmp?target=<device>&module=<module>`.
-It has its own Service at `<release-name>-snmp-exporter:9116`:
+**separate deployment** on port `9116`, serving
+`/snmp?target=<device>&module=<module>`. It has its own Service at
+`<release-name>-snmp-exporter:9116`:
 
 ```bash
 # Access via the Service
