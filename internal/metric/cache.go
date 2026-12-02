@@ -24,7 +24,7 @@ var (
 // NewCache creates an empty MetricCache.
 func NewCache() Cache {
 	return &metricCache{
-		data: make(map[string]Metric),
+		data: make(map[ID]Metric),
 	}
 }
 
@@ -32,7 +32,7 @@ func NewCache() Cache {
 // string (e.g. the metric fqName plus its distinguishing labels).
 type metricCache struct {
 	mu   sync.RWMutex
-	data map[string]Metric
+	data map[ID]Metric
 }
 
 // Create inserts a new metric under key. It returns ErrMetricExists if the key is
@@ -57,7 +57,7 @@ func (c *metricCache) Create(m Metric) error {
 //
 // The write lock is held while the stored Metric is mutated so Update is
 // serialized against Render.
-func (c *metricCache) Update(key string, value float64, timestamp time.Time) error {
+func (c *metricCache) Update(key ID, value float64, timestamp time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -72,7 +72,7 @@ func (c *metricCache) Update(key string, value float64, timestamp time.Time) err
 }
 
 // Get returns the metric stored under key, or ErrMetricNotFound if absent.
-func (c *metricCache) Get(key string) (Metric, error) {
+func (c *metricCache) Get(key ID) (Metric, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -107,7 +107,7 @@ func (c *metricCache) Render() ([]prometheus.Metric, error) {
 
 // Delete removes the metric stored under key. It returns ErrMetricNotFound if the
 // key is not present.
-func (c *metricCache) Delete(key string) error {
+func (c *metricCache) Delete(key ID) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

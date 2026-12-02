@@ -24,7 +24,7 @@ func NewMeta(raw []byte, deviceIP string, p Protocol) (Metadata, error) {
 		return nil, fmt.Errorf("unmarshalling metadata: %w", err)
 	}
 
-	if !validProtocol(p) {
+	if !ValidProtocol(p) {
 		return nil, fmt.Errorf("invalid protocol %q - allowed options: %q, %q", p, SNMP, Redfish)
 	}
 
@@ -93,7 +93,7 @@ func (m *metadata) AsMap() map[string]string {
 	return res
 }
 
-func validProtocol(p Protocol) bool {
+func ValidProtocol(p Protocol) bool {
 	switch p {
 	case SNMP, Redfish:
 		return true

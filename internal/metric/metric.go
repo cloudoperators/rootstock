@@ -20,6 +20,8 @@ const (
 type (
 	// Type is the kind of a metric (gauge or counter).
 	Type string
+	// ID of a metric, constructed from its key and labels
+	ID string
 )
 
 // New returns a metric object. If no timestamp is provided, the current UTC time
@@ -52,6 +54,10 @@ func New(
 	return res
 }
 
+func GetID(key string, labels map[string]string) ID {
+	return ID(fmt.Sprintf("%s-%+v", key, labels))
+}
+
 // metric is the common output of any scraper before translation into Prometheus metrics.
 //
 // A metric is NOT safe for concurrent use on its own. The Key, Labels, Help and Type
@@ -79,8 +85,8 @@ func (m *metric) AddMeta(meta Metadata) {
 	}
 }
 
-func (m *metric) ID() string {
-	return fmt.Sprintf("%s-%+v", m.Key, m.Labels)
+func (m *metric) ID() ID {
+	return GetID(m.Key, m.Labels)
 }
 
 // SetValue updates the metric's value and timestamp. Callers must serialize SetValue
