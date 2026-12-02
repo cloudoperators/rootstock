@@ -393,7 +393,7 @@ func TestMetricID(t *testing.T) {
 		name   string
 		key    string
 		labels map[string]string
-		want   string
+		want   ID
 	}{
 		{
 			name:   "key with labels",
