@@ -12,6 +12,6 @@ metadata:
   labels:
     {{- include "rootstock.labels" . | nindent 4 }}
 data:
-  snmp.yaml: |
+  modules.yaml: |
     {{- toYaml .Values.snmpExporter.config | nindent 4 }}
 {{- end }}

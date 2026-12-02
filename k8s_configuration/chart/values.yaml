@@ -160,6 +160,13 @@ snmpExporter:
   # Enable/disable the SNMP exporter deployment
   enabled: true
 
+  # Name of the Secret holding the SNMP 'auths' section (key: auths.yaml).
+  # Created out-of-band (e.g. by hack/greenhouse/plugin_control.sh from
+  # tmp/files/snmp.yaml), mirroring how the Redfish credentials Secret is handled,
+  # so credentials stay out of the chart and git. Defaults to
+  # "<release>-snmp-auth" when unset.
+  authSecretName: ""
+
   # Number of replicas for the SNMP exporter deployment
   replicaCount: 1
 
@@ -209,22 +216,13 @@ snmpExporter:
   # Tolerations for the SNMP exporter deployment
   tolerations: []
 
-  # SNMP exporter configuration
-  # Rendered verbatim into the snmp.yaml ConfigMap the exporter reads.
-  # Must follow snmp.yml format with 'auths' and 'modules' at the top level.
-  # snmp_exporter v0.26+ requires authentication parameters under a top-level
-  # 'auths' section (see auth-split-migration.md); without it the exporter
-  # refuses to start with "Configuration is missing Auths".
+  # SNMP exporter module definitions (the 'modules' section of the snmp_exporter
+  # config). Rendered into the snmp-config ConfigMap as modules.yaml. These are
+  # non-sensitive OID/metric definitions. The credential-bearing 'auths' section
+  # lives in a separate Secret (see authSecretName); the exporter is passed both
+  # files via repeated --config.file flags and merges them.
   # See: https://github.com/prometheus/snmp_exporter/tree/main/generator
   config:
-    # Example minimal config - customize as needed
-    auths:
-      public_v2:
-        community: public
-        security_level: noAuthNoPriv
-        auth_protocol: MD5
-        priv_protocol: DES
-        version: 2
     modules:
       if_mib:
         walk:

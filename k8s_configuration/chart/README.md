@@ -101,6 +101,15 @@ kubectl port-forward -n rootstock svc/rootstock-snmp-exporter 9116:9116
 curl "http://localhost:9116/snmp?target=192.168.1.1&module=if_mib"
 ```
 
-Configure it inline under `snmpExporter.config`, which must follow the
-`snmp.yml` format with top-level `auths` and `modules` sections. This is
-rendered into the `snmp.yaml` ConfigMap the exporter reads.
+The exporter loads its config from two files passed via separate
+`--config.file` flags (snmp_exporter merges them):
+
+- **`modules`** — defined inline under `snmpExporter.config` in `values.yaml`
+  (non-sensitive OID/metric definitions), rendered into the `snmp-config`
+  ConfigMap as `modules.yaml`.
+- **`auths`** — kept out of the chart entirely and read from a Secret (key
+  `auths.yaml`). Set `snmpExporter.authSecretName` to the Secret name, or let it
+  default to `<release>-snmp-auth`. The Secret is created out-of-band; the
+  Greenhouse dev workflow builds it from `tmp/files/snmp.yaml` via
+  `hack/greenhouse/plugin_control.sh`. snmp_exporter v0.26+ requires this
+  top-level `auths` section.

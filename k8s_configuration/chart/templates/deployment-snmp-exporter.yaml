@@ -46,7 +46,8 @@ spec:
           image: "{{ .Values.snmpExporter.image.repository }}:{{ .Values.snmpExporter.image.tag }}"
           imagePullPolicy: {{ .Values.snmpExporter.image.pullPolicy }}
           args:
-            - --config.file=/etc/snmp_exporter/snmp.yaml
+            - --config.file=/etc/snmp_exporter/modules.yaml
+            - --config.file=/etc/snmp_exporter_auth/auths.yaml
           ports:
             - name: snmp-metrics
               containerPort: {{ .Values.snmpExporter.service.port }}
@@ -69,10 +70,17 @@ spec:
             - name: snmp-config
               mountPath: /etc/snmp_exporter
               readOnly: true
+            - name: snmp-auth
+              mountPath: /etc/snmp_exporter_auth
+              readOnly: true
       volumes:
         - name: snmp-config
           configMap:
             name: {{ include "rootstock.fullname" . }}-snmp-config
+            defaultMode: 0400
+        - name: snmp-auth
+          secret:
+            secretName: {{ .Values.snmpExporter.authSecretName | default (printf "%s-snmp-auth" (include "rootstock.fullname" .)) }}
             defaultMode: 0400
 
       {{- with .Values.snmpExporter.nodeSelector }}
