@@ -126,7 +126,7 @@ func GetMetaRoute(protocol metric.Protocol, manufacturer string) (string, error)
 // GetRules returns the rules for the given protocol and manufacturer, keyed by
 // route URI and then by rule id.
 //
-//nolint:revive // rules is intentionally package-internal; there are no external callers that need the concrete type.
+
 func GetRules(protocol metric.Protocol, manufacturer string) (rules, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
