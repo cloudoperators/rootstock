@@ -66,6 +66,7 @@ func TestRuleApply(t *testing.T) {
 	// input groups the arguments passed to Rule.Apply for a single test case.
 	type input struct {
 		raw       string
+		route     string
 		timestamp *time.Time
 		meta      metric.Metadata
 	}
@@ -340,7 +341,7 @@ func TestRuleApply(t *testing.T) {
 
 			start := time.Now().In(time.UTC)
 
-			got, err := tt.rule.Apply([]byte(tt.input.raw), tt.input.timestamp, tt.input.meta)
+			got, err := tt.rule.Apply([]byte(tt.input.raw), tt.input.route, tt.input.timestamp, tt.input.meta)
 
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -369,6 +370,12 @@ func TestRuleApply(t *testing.T) {
 			// which is asserted above.
 			want := tt.want
 			want.Timestamp = time.Time{}
+			// Apply injects the route as a label; mirror that in the expectation.
+			if want.Labels == nil {
+				want.Labels = map[string]string{}
+			}
+
+			want.Labels[LabelRoute] = tt.input.route
 			gotMetric.Timestamp = time.Time{}
 			assert.Equal(t, want, gotMetric)
 		})

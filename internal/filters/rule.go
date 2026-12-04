@@ -27,7 +27,7 @@ type Rule struct {
 
 // Apply unmarshals the raw JSON document and uses the Rule to produce a single
 // model.Metric.
-func (r *Rule) Apply(raw []byte, timestamp *time.Time, meta metric.Metadata) (metric.Metric, error) {
+func (r *Rule) Apply(raw []byte, route string, timestamp *time.Time, meta metric.Metadata) (metric.Metric, error) {
 	var doc any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("unmarshalling raw input for rule %q: %w", r.Key, err)
@@ -73,6 +73,8 @@ func (r *Rule) Apply(raw []byte, timestamp *time.Time, meta metric.Metadata) (me
 
 		labels[k] = stringify(v)
 	}
+
+	labels[LabelRoute] = route
 
 	return metric.New(key, labels, value, valType, help, timestamp, meta), nil
 }

@@ -39,7 +39,6 @@ func Update(filterContent []byte) error {
 		return fmt.Errorf("parsing filter content error: %w", err)
 	}
 
-	// TODO: route labels must have wildcards resolved
 	injectOriginLabels(raw)
 
 	parsed, err := buildFilterFile(raw)
@@ -52,50 +51,6 @@ func Update(filterContent []byte) error {
 	lock.Unlock()
 
 	return nil
-}
-
-// buildFilterFile converts the raw, label-injected filter definition into the
-// metricID representation. It returns an error when the definition references an
-// unknown protocol, or when two rules within the same route share the same id
-// (i.e. the same (key, labels) combination).
-func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
-	res := filterFile[Rules]{Filters: make(filters[Rules], len(raw.Filters))}
-
-	for protocol, manufacturers := range raw.Filters {
-		if !metric.ValidProtocol(protocol) {
-			return filterFile[Rules]{}, fmt.Errorf("unknown protocol %q", protocol)
-		}
-
-		resManuf := make(map[string]manufactorerFilters[Rules], len(manufacturers))
-
-		for manufacturer, mf := range manufacturers {
-			outRules := make(Rules, len(mf.Rules))
-
-			for route, rs := range mf.Rules {
-				routeRules := make(map[metric.ID]Rule, len(rs))
-
-				for _, rule := range rs {
-					rid := metric.GetID(rule.Key, rule.Labels)
-					if _, ok := routeRules[rid]; ok {
-						return filterFile[Rules]{}, fmt.Errorf(
-							"duplicate rule id %q within protocol %q manufacturer %q route %q",
-							rid, protocol, manufacturer, route,
-						)
-					}
-
-					routeRules[rid] = rule
-				}
-
-				outRules[route] = routeRules
-			}
-
-			resManuf[manufacturer] = manufactorerFilters[Rules]{Metadata: mf.Metadata, Rules: outRules}
-		}
-
-		res.Filters[protocol] = resManuf
-	}
-
-	return res, nil
 }
 
 func IsEmpty() bool {
@@ -142,26 +97,18 @@ func GetRules(protocol metric.Protocol, manufacturer string) (Rules, error) {
 	return res, nil
 }
 
-func GetRuleByNameLabel(protocol metric.Protocol, manufacturer, name string, labels map[string]string) (Rule, error) {
-	return GetRule(protocol, manufacturer, metric.GetID(name, labels))
-}
-
-// GetRule returns the first rule whose key matches rule for the given protocol
-// and manufacturer, searching across all routes.
-func GetRule(protocol metric.Protocol, manufacturer string, id metric.ID) (Rule, error) {
+func GetRulesByRoute(protocol metric.Protocol, manufacturer, route string) (map[metric.ID]Rule, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
-		return Rule{}, err
+		return nil, err
 	}
 
-	for _, rules := range m.Rules {
-		r, ok := rules[id]
-		if ok {
-			return r, nil
-		}
+	rules, ok := m.Rules[route]
+	if !ok {
+		return nil, fmt.Errorf("route %q not found in filters", route)
 	}
 
-	return Rule{}, fmt.Errorf("unknown rule %q for protocol %q manufacturer %q", id, protocol, manufacturer)
+	return rules, nil
 }
 
 // GetRoutes returns the route URIs defined for the given protocol and
@@ -200,6 +147,50 @@ type rulesRaw map[string][]Rule
 
 // Rules are sorted by redfish route and the unique metricID
 type Rules map[string]map[metric.ID]Rule
+
+// buildFilterFile converts the raw, label-injected filter definition into the
+// metricID representation. It returns an error when the definition references an
+// unknown protocol, or when two rules within the same route share the same id
+// (i.e. the same (key, labels) combination).
+func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
+	res := filterFile[Rules]{Filters: make(filters[Rules], len(raw.Filters))}
+
+	for protocol, manufacturers := range raw.Filters {
+		if !metric.ValidProtocol(protocol) {
+			return filterFile[Rules]{}, fmt.Errorf("unknown protocol %q", protocol)
+		}
+
+		resManuf := make(map[string]manufactorerFilters[Rules], len(manufacturers))
+
+		for manufacturer, mf := range manufacturers {
+			outRules := make(Rules, len(mf.Rules))
+
+			for route, rs := range mf.Rules {
+				routeRules := make(map[metric.ID]Rule, len(rs))
+
+				for _, rule := range rs {
+					rid := metric.GetID(rule.Key, rule.Labels)
+					if _, ok := routeRules[rid]; ok {
+						return filterFile[Rules]{}, fmt.Errorf(
+							"duplicate rule id %q within protocol %q manufacturer %q route %q",
+							rid, protocol, manufacturer, route,
+						)
+					}
+
+					routeRules[rid] = rule
+				}
+
+				outRules[route] = routeRules
+			}
+
+			resManuf[manufacturer] = manufactorerFilters[Rules]{Metadata: mf.Metadata, Rules: outRules}
+		}
+
+		res.Filters[protocol] = resManuf
+	}
+
+	return res, nil
+}
 
 // injectOriginLabels adds the protocol, manufacturer and route labels to every
 // rule so that metrics produced from different origins remain distinguishable.

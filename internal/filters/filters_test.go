@@ -202,6 +202,7 @@ func TestGetRule(t *testing.T) {
 		name         string
 		protocol     metric.Protocol
 		manufacturer string
+		route        string
 		ruleID       metric.ID
 		want         Rule
 		wantErr      string
@@ -210,6 +211,7 @@ func TestGetRule(t *testing.T) {
 			name:         "returns matching rule by key",
 			protocol:     metric.Redfish,
 			manufacturer: "Panduit",
+			route:        metricsRoute,
 			want: Rule{
 				Key:    "power_factor",
 				Value:  ".PowerWatts.PowerFactor",
@@ -222,6 +224,7 @@ func TestGetRule(t *testing.T) {
 			name:         "resolves YAML alias labels",
 			protocol:     metric.Redfish,
 			manufacturer: "Panduit",
+			route:        mainsRoute,
 			want: Rule{
 				Key:    "frequency_hz",
 				Value:  ".FrequencyHz.Reading",
@@ -231,29 +234,24 @@ func TestGetRule(t *testing.T) {
 			},
 		},
 		{
-			name:         "returns error for unknown rule",
+			name:         "returns error for unknown route",
 			protocol:     metric.Redfish,
 			manufacturer: "Panduit",
-			ruleID:       "does_not_exist",
-			wantErr:      "unknown rule",
+			route:        "does_not_exist",
+			wantErr:      "route \"does_not_exist\" not found",
 		},
 		{
 			name:         "returns error for unknown manufacturer",
 			protocol:     metric.Redfish,
 			manufacturer: "Unknown",
-			ruleID:       "irrelevant",
+			route:        metricsRoute,
 			wantErr:      "unknown manufacturer",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			id := metric.GetID(tt.want.Key, tt.want.Labels)
-			if tt.ruleID != "" {
-				id = tt.ruleID
-			}
-
-			rule, err := GetRule(tt.protocol, tt.manufacturer, id)
+			rules, err := GetRulesByRoute(tt.protocol, tt.manufacturer, tt.route)
 
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -263,6 +261,10 @@ func TestGetRule(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+
+			id := metric.GetID(tt.want.Key, tt.want.Labels)
+			rule, ok := rules[id]
+			require.True(t, ok, "expected rule %q to be present", id)
 			assert.Equal(t, tt.want, rule)
 		})
 	}
@@ -414,7 +416,7 @@ func TestConcurrentAccess(t *testing.T) {
 			for range 100 {
 				_, _ = GetRoutes(metric.Redfish, "Panduit")
 				_, _ = GetRules(metric.Redfish, "Panduit")
-				_, _ = GetRule(metric.Redfish, "Panduit", "power_factor")
+				_, _ = GetRulesByRoute(metric.Redfish, "Panduit", metricsRoute)
 			}
 		}()
 	}
