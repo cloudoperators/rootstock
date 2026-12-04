@@ -23,7 +23,7 @@ type Cache interface {
 	// that only need to render metrics for Prometheus should use Render instead.
 	Get(key ID) (Metric, error)
 	// GetAll returns the current content of the cache
-	GetAll() map[string]Metric
+	GetAll() map[ID]Metric
 	// Delete removes the metric stored under key. It returns an error if the key is
 	// absent.
 	Delete(key ID) error

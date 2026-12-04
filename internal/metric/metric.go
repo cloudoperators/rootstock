@@ -4,6 +4,7 @@
 package metric
 
 import (
+	"fmt"
 	"maps"
 	"time"
 
@@ -21,6 +22,10 @@ type (
 	// ID of a metric, constructed from its key and labels
 	ID string
 )
+
+func GetID(key string, labels map[string]string) ID {
+	return ID(fmt.Sprintf("%s-%+v", key, labels))
+}
 
 // New returns a metric object. If no timestamp is provided, the current UTC time
 // is added. If the Metadata input is non nil, it will be added as labels to the metric.
