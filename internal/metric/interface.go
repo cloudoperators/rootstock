@@ -16,23 +16,23 @@ type Cache interface {
 	Create(metric Metric) error
 	// Update refreshes the value and timestamp of the metric stored under key,
 	// leaving all other fields untouched. It returns an error if the key is absent.
-	Update(key string, value float64, timestamp time.Time) error
+	Update(key ID, value float64, timestamp time.Time) error
 	// Get returns the metric stored under key, or an error if it is absent.
 	//
 	// The returned Metric is not safe to read concurrently with Update; callers
 	// that only need to render metrics for Prometheus should use Render instead.
-	Get(key string) (Metric, error)
+	Get(key ID) (Metric, error)
 	// GetAll returns the current content of the cache
-	GetAll() map[string]Metric
+	GetAll() map[ID]Metric
 	// Delete removes the metric stored under key. It returns an error if the key is
 	// absent.
-	Delete(key string) error
+	Delete(key ID) error
 }
 
 // Metric is a single scraped sample that can be rendered as a Prometheus metric.
 type Metric interface {
 	// ID returns the metric's unique cache key, derived from its key and labels.
-	ID() string
+	ID() ID
 	// AddMeta merges the labels carried by meta into the metric's label set.
 	AddMeta(meta Metadata)
 	// SetValue updates the metric's value and timestamp.

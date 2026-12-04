@@ -35,7 +35,7 @@ func TestMetricCacheCreate(t *testing.T) {
 		seed     []*metric
 		metric   *metric
 		wantErr  string
-		errKeyFn func(*metric) string
+		errKeyFn func(*metric) ID
 	}{
 		{
 			name:   "creates a new metric",
@@ -85,7 +85,7 @@ func TestMetricCacheUpdate(t *testing.T) {
 	tests := []struct {
 		name          string
 		seed          []*metric
-		key           string
+		key           ID
 		value         float64
 		timestamp     time.Time
 		wantErr       string
@@ -171,7 +171,7 @@ func TestMetricCacheGet(t *testing.T) {
 	tests := []struct {
 		name    string
 		seed    []*metric
-		key     string
+		key     ID
 		want    *metric
 		wantErr string
 	}{
@@ -220,7 +220,7 @@ func TestMetricCacheDelete(t *testing.T) {
 	tests := []struct {
 		name    string
 		seed    []*metric
-		key     string
+		key     ID
 		wantErr string
 	}{
 		{
