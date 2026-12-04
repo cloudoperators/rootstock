@@ -7,18 +7,11 @@ import (
 	"fmt"
 	"maps"
 	"sync"
-	"time"
 )
 
-var (
-	// ErrMetricNotFound is returned when a cache lookup, update or delete targets a
-	// key that is not present in the cache.
-	ErrMetricNotFound = "metric with key %q not found in cache"
-
-	// ErrMetricExists is returned when Create is called with a key that already
-	// exists in the cache.
-	ErrMetricExists = "metric with key %q already exists in cache"
-)
+// ErrMetricNotFound is returned when a cache lookup or delete targets a key
+// that is not present in the cache.
+var ErrMetricNotFound = "metric with key %q not found in cache"
 
 // NewCache creates an empty MetricCache.
 func NewCache() Cache {
@@ -32,40 +25,24 @@ type cache struct {
 	data map[string]Metric
 }
 
-// Create inserts a new metric under key. It returns ErrMetricExists if the key is
-// already present; use Update to change the value of an existing metric.
-func (c *cache) Create(m Metric) error {
+// Upsert tries to update an existing cache entry with the new value and
+// timestamp carried by m. If no entry exists yet for m's ID, m is stored as-is.
+func (c *cache) Upsert(m Metric) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
 
 	key := m.ID()
-	if _, exists := c.data[key]; exists {
-		return fmt.Errorf(ErrMetricExists, key)
-	}
 
-	c.data[key] = m
-
-	return nil
-}
-
-// Update refreshes the value and timestamp of the metric stored under key. All
-// other fields (key, labels, help, type) are left untouched. It returns
-// ErrMetricNotFound if the key is not present.
-//
-// The write lock is held while the stored Metric is mutated so Update is
-// serialized against Render.
-func (c *cache) Update(key string, value float64, timestamp time.Time) error {
-	c.lock.Lock()
-	defer c.lock.Unlock()
-
-	m, exists := c.data[key]
+	existing, exists := c.data[key]
 	if !exists {
-		return fmt.Errorf(ErrMetricNotFound, key)
+		c.data[key] = m
+
+		return
 	}
 
-	m.SetValue(timestamp, value)
-
-	return nil
+	read := m.Read()
+	existing.SetValue(read.Timestamp, read.Value)
+	c.data[key] = existing
 }
 
 // Get returns the metric stored under key, or ErrMetricNotFound if absent.

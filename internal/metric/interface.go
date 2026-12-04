@@ -11,15 +11,12 @@ import (
 
 // Cache is a thread-safe in-memory store of metrics keyed by Metric.ID.
 type Cache interface {
-	// Create inserts a new metric, keyed by its ID. It returns an error if a metric
-	// with the same ID already exists.
-	Create(metric Metric) error
-	// Update refreshes the value and timestamp of the metric stored under key,
-	// leaving all other fields untouched. It returns an error if the key is absent.
-	Update(key string, value float64, timestamp time.Time) error
+	// Upsert updates an existing cache entry with the new value and timestamp
+	// carried by metric. If no entry exists yet, metric is stored as-is.
+	Upsert(metric Metric)
 	// Get returns the metric stored under key, or an error if it is absent.
 	//
-	// The returned Metric is not safe to read concurrently with Update; callers
+	// The returned Metric is not safe to read concurrently with Upsert; callers
 	// that only need to render metrics for Prometheus should use Render instead.
 	Get(key string) (Metric, error)
 	// GetAll returns the current content of the cache
