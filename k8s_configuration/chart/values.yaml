@@ -53,6 +53,11 @@ rootstock:
   # Timeout for scraping upstream Redfish APIs. Maps to --scrape-timeout.
   scrape:
     timeout: 30s
+  # URL of the SNMP exporter for proxying SNMP probe requests.
+  # Auto-set via SNMP_EXPORTER_URL env var when snmpExporter.enabled is true.
+  # Override here only when using an externally-deployed SNMP exporter.
+  snmp:
+    exporterURL: ""
 
 redfish:
   access: {pdu1: {username: redfish, password: changeThis}}
@@ -148,16 +153,34 @@ affinity: {}
 global:
   greenhouse: {}
 
-# SNMP Exporter configuration (sidecar container)
+# SNMP Exporter configuration (separate deployment)
 # This is an optional component. When enabled, it deploys the Prometheus SNMP
-# exporter as a sidecar container alongside rootstock for monitoring network devices via SNMP.
+# exporter as a separate deployment for monitoring network devices via SNMP.
 snmpExporter:
-  # Enable/disable the SNMP exporter sidecar container
-  enabled: false
+  # Enable/disable the SNMP exporter deployment
+  enabled: true
+
+  # Name of the Secret holding the SNMP 'auths' section (key: auths.yaml).
+  # Created out-of-band (e.g. by hack/greenhouse/plugin_control.sh from
+  # tmp/files/snmp.yaml), mirroring how the Redfish credentials Secret is handled,
+  # so credentials stay out of the chart and git. Defaults to
+  # "<release>-snmp-auth" when unset.
+  authSecretName: ""
+
+  # Number of replicas for the SNMP exporter deployment
+  replicaCount: 1
+
+  # Pod annotations for the SNMP exporter
+  podAnnotations: {}
+
+  # Pod labels for the SNMP exporter
+  podLabels: {}
 
   # Service configuration
   service:
     port: 9116
+    type: ClusterIP
+    annotations: {}
 
   # Image configuration
   image:
@@ -165,7 +188,7 @@ snmpExporter:
     tag: v0.31.0
     pullPolicy: IfNotPresent
 
-  # Resources for the sidecar container
+  # Resources for the container
   resources:
     requests:
       cpu: 50m
@@ -174,7 +197,7 @@ snmpExporter:
       cpu: 200m
       memory: 128Mi
 
-  # Security context for the sidecar container
+  # Security context for the container
   securityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
@@ -184,18 +207,22 @@ snmpExporter:
       drop:
         - ALL
 
-  # SNMP exporter configuration
-  # Option 1: Use a local file (recommended for complex configs)
-  # Uncomment to use files/snmp.yml instead of inline config
-  # configFile: "files/snmp.yml"
+  # Node selector for the SNMP exporter deployment
+  nodeSelector: {}
 
-  # Option 2: Inline configuration (default)
-  # The default config includes common MIBs (if_mib, etc.)
-  # Override this with your custom snmp.yml configuration
+  # Affinity rules for the SNMP exporter deployment
+  affinity: {}
+
+  # Tolerations for the SNMP exporter deployment
+  tolerations: []
+
+  # SNMP exporter module definitions (the 'modules' section of the snmp_exporter
+  # config). Rendered into the snmp-config ConfigMap as modules.yaml. These are
+  # non-sensitive OID/metric definitions. The credential-bearing 'auths' section
+  # lives in a separate Secret (see authSecretName); the exporter is passed both
+  # files via repeated --config.file flags and merges them.
   # See: https://github.com/prometheus/snmp_exporter/tree/main/generator
   config:
-    # Example minimal config - customize as needed
-    # Note: This must follow snmp.yml format with 'modules' at top level
     modules:
       if_mib:
         walk:

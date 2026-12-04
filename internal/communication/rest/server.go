@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sync"
@@ -46,7 +47,7 @@ type Server interface {
 }
 
 func New(
-	port int, logger log.MinInterface, credentials map[string]PDUCredentials, scrapeTimeout time.Duration,
+	port int, logger log.MinInterface, credentials map[string]PDUCredentials, scrapeTimeout time.Duration, snmpExporterURL string,
 ) Server {
 	s := &server{
 		server: &http.Server{
@@ -55,9 +56,10 @@ func New(
 			WriteTimeout:      serverTimeout,
 			IdleTimeout:       serverTimeout,
 		},
-		log:           logger,
-		credentials:   credentials,
-		scrapeTimeout: scrapeTimeout,
+		log:             logger,
+		credentials:     credentials,
+		scrapeTimeout:   scrapeTimeout,
+		snmpExporterURL: snmpExporterURL,
 	}
 
 	r := chi.NewRouter()
@@ -77,11 +79,12 @@ func New(
 }
 
 type server struct {
-	server        *http.Server
-	log           log.MinInterface
-	wg            sync.WaitGroup
-	credentials   map[string]PDUCredentials
-	scrapeTimeout time.Duration
+	server          *http.Server
+	log             log.MinInterface
+	wg              sync.WaitGroup
+	credentials     map[string]PDUCredentials
+	scrapeTimeout   time.Duration
+	snmpExporterURL string
 }
 
 func (s *server) ListenAndServe() {
@@ -141,6 +144,14 @@ func (s *server) probeHandler() http.HandlerFunc {
 
 		s.log.Info("probing target", "target", target, "pduID", pduID)
 
+		// If a module param is present, proxy to the separately-deployed SNMP exporter.
+		if module := req.URL.Query().Get("module"); module != "" {
+			s.log.Info("proxying SNMP probe", "target", target, "module", module)
+			s.proxyToSNMPExporter(w, req, target, module)
+
+			return
+		}
+
 		creds, ok := s.credentials[pduID]
 		if !ok {
 			http.Error(w, fmt.Sprintf("no credentials configured for PDU %q", pduID), http.StatusBadRequest)
@@ -192,5 +203,50 @@ func (s *server) probeHandler() http.HandlerFunc {
 		})
 
 		h.ServeHTTP(w, req)
+	}
+}
+
+func (s *server) proxyToSNMPExporter(w http.ResponseWriter, req *http.Request, target, module string) {
+	if s.snmpExporterURL == "" {
+		http.Error(w, "SNMP exporter URL not configured (set --snmp-exporter-url or SNMP_EXPORTER_URL)", http.StatusServiceUnavailable)
+		s.log.Warn("SNMP probe requested but snmp exporter URL not configured")
+
+		return
+	}
+
+	snmpURL := fmt.Sprintf("%s/snmp?target=%s&module=%s",
+		s.snmpExporterURL,
+		url.QueryEscape(target),
+		url.QueryEscape(module),
+	)
+
+	ctx, cancel := context.WithTimeout(req.Context(), s.scrapeTimeout)
+	defer cancel()
+
+	proxyReq, err := http.NewRequestWithContext(ctx, http.MethodGet, snmpURL, nil)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("failed to build SNMP proxy request: %v", err), http.StatusInternalServerError)
+		s.log.Error("failed to build SNMP proxy request", log.KeyError, err)
+
+		return
+	}
+
+	//nolint:gosec // internal ClusterIP call; no TLS required
+	resp, err := http.DefaultClient.Do(proxyReq)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("SNMP exporter request failed: %v", err), http.StatusBadGateway)
+		s.log.Error("SNMP exporter request failed", "url", snmpURL, log.KeyError, err)
+
+		return
+	}
+	defer resp.Body.Close()
+
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.WriteHeader(resp.StatusCode)
+
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		s.log.Error("failed to copy SNMP response body", log.KeyError, err)
 	}
 }

@@ -16,8 +16,8 @@
 #            namespace).
 #
 # Environment (all also settable via --flag; see --help):
-#   SNMP_CONFIG_FILE, VERSION, READY_TIMEOUT, POLL_INTERVAL,
-#   BUILD_PLATFORM, VALUES_FILE, DEBUG
+#   VERSION, READY_TIMEOUT, POLL_INTERVAL,
+#   BUILD_PLATFORM, VALUES_FILE, SNMP_AUTH_FILE, DEBUG
 # Committed plugindefinition.yaml is NEVER mutated; all rewrites happen on temp copies.
 set -euo pipefail
 
@@ -63,6 +63,9 @@ greenhouse_test_dir="${rootstock_root}/k8s_configuration/greenhouse-test"
 workdir="${rootstock_root}/tmp/greenhouse/verify"
 # Local values file supplying the per-PDU Redfish access map (.redfish.access).
 VALUES_FILE="${VALUES_FILE:-${rootstock_root}/tmp/local_values.yaml}"
+# Local file supplying the SNMP exporter 'auths' section. Stored in the
+# rootstock-snmp-auth Secret under the auths.yaml key the exporter mounts.
+SNMP_AUTH_FILE="${SNMP_AUTH_FILE:-${rootstock_root}/tmp/files/snmp.yaml}"
 
 
 # --- Images sourced from the chart values.yaml --------------------------------
@@ -88,9 +91,8 @@ main() {
     # Lowercase ${USER} so a mixed-case login (e.g. "I503834") is still valid.
     local user_lc
     user_lc="$(printf '%s' "${USER}" | tr '[:upper:]' '[:lower:]')"
-    SNMP_CONFIG_FILE="${SNMP_CONFIG_FILE:-tmp/files/snmp.yml}"
     VERSION="${VERSION:-0.0.0-dev-${user_lc}}"
-    READY_TIMEOUT="${READY_TIMEOUT:-30}"
+    READY_TIMEOUT="${READY_TIMEOUT:-300}"
     POLL_INTERVAL="${POLL_INTERVAL:-5}"
     BUILD_PLATFORM="${BUILD_PLATFORM:-linux/arm64}"
     DEBUG="${DEBUG:-false}"
@@ -144,6 +146,7 @@ delete() {
     # else lives on the admin cluster in the org namespace.
     delete_resource "$admin_context" plugin rootstock "$demo_org"
     delete_resource "$remote_context" secret rootstock-redfish rootstock
+    delete_resource "$remote_context" secret rootstock-snmp-auth rootstock
     delete_resource "$admin_context" plugindefinition rootstock "$demo_org"
     delete_resource "$admin_context" helmchart "rootstock-${chart_version}" "$demo_org"
 
@@ -180,15 +183,13 @@ Commands:
 
 Options:
   --with-plugin                 (create only) Run the full E2E described above.
-  --snmp-config-file FILE       SNMP config file path relative to chart dir
-                                (env: SNMP_CONFIG_FILE, default: tmp/files/snmp.yml)
   --version VERSION             version used for both the rootstock image tag
                                 (ghcr.io/cloudoperators/rootstock:VERSION) and
                                 the deployed Helm chart version; must be valid
                                 SemVer (Helm requirement)
                                 (env: VERSION, default: 0.0.0-dev-\$USER)
   --ready-timeout SECONDS       timeout waiting for resources to become Ready
-                                (env: READY_TIMEOUT, default: 30)
+                                (env: READY_TIMEOUT, default: 300)
   --poll-interval SECONDS       polling interval for Ready checks
                                 (env: POLL_INTERVAL, default: 5)
   --build-platform PLATFORM     target platform for OCI image re-publishing
@@ -196,6 +197,9 @@ Options:
   --values FILE                 values file supplying the per-PDU Redfish access
                                 map (.redfish.access) used for the Redfish Secret
                                 (env: VALUES_FILE, default: tmp/local_values.yaml)
+  --snmp-auth FILE              file supplying the SNMP exporter 'auths' section
+                                used for the rootstock-snmp-auth Secret
+                                (env: SNMP_AUTH_FILE, default: tmp/files/snmp.yaml)
   --debug                       Verbose debug logging (env: DEBUG, default: false)
   -h, --help                    Show this help.
 EOF
@@ -208,12 +212,12 @@ parse_args() {
                 [[ -n "$COMMAND" ]] && { usage; die "multiple commands given: ${COMMAND}, $1"; }
                 COMMAND="$1" ;;
             --with-plugin)       WITH_PLUGIN=true ;;
-            --snmp-config-file)  SNMP_CONFIG_FILE="$2"; shift ;;
             --version)           VERSION="$2"; shift ;;
             --ready-timeout)     READY_TIMEOUT="$2"; shift ;;
             --poll-interval)     POLL_INTERVAL="$2"; shift ;;
             --build-platform)    BUILD_PLATFORM="$2"; shift ;;
             --values)            VALUES_FILE="$2"; shift ;;
+            --snmp-auth)         SNMP_AUTH_FILE="$2"; shift ;;
             --debug)             DEBUG=true ;;
             -h|--help)           usage; exit 0 ;;
             *)                   usage; die "unknown argument: $1" ;;
@@ -286,6 +290,47 @@ publish_chart() {
             delete helmchart "rootstock-${chart_version}" >/dev/null 2>&1 || true
         log_info "invalidated stale Flux HelmChart cache (rootstock-${chart_version})"
     fi
+}
+
+# Force the Greenhouse-managed HelmRelease to reconcile the freshly-pushed chart.
+#
+# The dev chart version is a fixed string, so re-pushing new content under the
+# same version leaves the HelmRelease's desired state unchanged: Flux sees
+# "nothing to do" and keeps the previously deployed artifact, even though the
+# HelmChart was just re-pulled. Worse, a prior failed install can leave the
+# release "Stalled" (RetriesExceeded), so it never retries on its own.
+#
+# This clears that state and forces a fresh apply: suspend/resume resets the
+# retry counter, and the reconcile/force annotations make Flux re-run the
+# upgrade against the new chart content. Greenhouse owns the HelmRelease, so it
+# is addressed by the Plugin name in the org namespace.
+force_helmrelease_rollout() {
+    local hr="rootstock"
+    # Greenhouse creates the HelmRelease asynchronously after the Plugin is
+    # applied; wait briefly for it to appear before forcing a reconcile.
+    local deadline=$(( $(date +%s) + 60 ))
+    while (( $(date +%s) < deadline )); do
+        kubectl --context "$admin_context" -n "$demo_org" \
+            get helmrelease "$hr" >/dev/null 2>&1 && break
+        sleep 2
+    done
+    if ! kubectl --context "$admin_context" -n "$demo_org" \
+            get helmrelease "$hr" >/dev/null 2>&1; then
+        log_warn "HelmRelease ${hr} did not appear within 60s; skipping forced rollout"
+        return 0
+    fi
+    log_info "forcing HelmRelease ${hr} to reconcile the freshly-pushed chart"
+    # Clear any Stalled/RetriesExceeded state so Flux is willing to retry.
+    _exec "kubectl --context '$admin_context' -n '$demo_org' patch helmrelease '$hr' \
+        --type=merge -p '{\"spec\":{\"suspend\":true}}' >/dev/null"
+    _exec "kubectl --context '$admin_context' -n '$demo_org' patch helmrelease '$hr' \
+        --type=merge -p '{\"spec\":{\"suspend\":false}}' >/dev/null"
+    # Request an immediate, forced reconcile of the current revision.
+    local now
+    now="$(date +%s)"
+    _exec "kubectl --context '$admin_context' -n '$demo_org' annotate helmrelease '$hr' \
+        'reconcile.fluxcd.io/requestedAt=${now}' 'reconcile.fluxcd.io/forceAt=${now}' \
+        --overwrite >/dev/null"
 }
 
 # =============================================================================
@@ -497,6 +542,20 @@ run_plugin_e2e() {
         --dry-run=client -o yaml | kubectl --context '$remote_context' apply -f -"
     log_info "created Secret rootstock-redfish in ns ${demo_org} from .redfish.access (${VALUES_FILE})"
 
+    # 3b. SNMP auth Secret in the exporter's namespace. The file already holds a
+    # complete snmp_exporter config document with a top-level 'auths' section;
+    # it is stored verbatim under the auths.yaml key the exporter mounts via
+    # --config.file, keeping credentials out of the chart and git.
+    [[ -f "${SNMP_AUTH_FILE}" ]] || die "SNMP auth file not found: ${SNMP_AUTH_FILE}"
+    local snmp_auths
+    _exec_output snmp_auths yq -o yaml '.auths' "${SNMP_AUTH_FILE}"
+    [[ -n "$snmp_auths" && "$snmp_auths" != "null" ]] \
+        || die ".auths is empty in ${SNMP_AUTH_FILE}"
+    _exec "kubectl --context '$remote_context' -n 'rootstock' create secret generic rootstock-snmp-auth \
+        --from-file=auths.yaml='${SNMP_AUTH_FILE}' \
+        --dry-run=client -o yaml | kubectl --context '$remote_context' apply -f -"
+    log_info "created Secret rootstock-snmp-auth in ns rootstock from ${SNMP_AUTH_FILE}"
+
     # 4. Apply the Plugin on a temp copy. Normalize to the pinned Greenhouse CRD schema
     # (spec.pluginDefinitionRef, drop legacy spec.pluginDefinition/disabled), repoint
     # image.repository/tag at the local registry, and flip pullPolicy to IfNotPresent.
@@ -513,7 +572,6 @@ run_plugin_e2e() {
       (.spec.optionValues[] | select(.name == \"image.tag\").value) = \"${zot_reg_rootstock_image##*:}\" |
       .spec.optionValues += [
         {\"name\": \"snmpExporter.enabled\", \"value\": true},
-        {\"name\": \"snmpExporter.configFile\", \"value\": \"${SNMP_CONFIG_FILE}\"},
         {\"name\": \"snmpExporter.image.repository\", \"value\": \"${zot_reg_snmp_exp_image%:*}\"},
         {\"name\": \"snmpExporter.image.tag\", \"value\": \"${zot_reg_snmp_exp_image##*:}\"},
         {\"name\": \"testConnection.image.repository\", \"value\": \"${zot_reg_curl_image%:*}\"},
@@ -522,6 +580,11 @@ run_plugin_e2e() {
     " "$plugin"
     _exec kubectl --context "$admin_context" apply -f "$plugin"
     log_info "applied Plugin 'rootstock' (cluster=${remote_context}, ns=${demo_org})"
+
+    # The Plugin apply creates/updates the HelmRelease, but with an unchanged dev
+    # chart version Flux will not roll out the freshly-pushed content on its own.
+    # Force a reconcile so this run actually deploys the chart it just built.
+    force_helmrelease_rollout
 
     if wait_ready plugin rootstock "$demo_org"; then
         log_info "Plugin rootstock is READY=True"

@@ -47,6 +47,8 @@ spec:
       value: rootstock-redfish
     - name: serviceMonitor.enabled
       value: false
-    # Uncomment to enable SNMP exporter sidecar for network device monitoring
+    # Uncomment to enable SNMP exporter as a separate deployment for network device monitoring
     # - name: snmpExporter.enabled
     #   value: true
+    # - name: snmpExporter.replicaCount
+    #   value: 1
