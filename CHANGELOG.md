@@ -12,9 +12,14 @@ and this project adheres to
 
 ### 🚀 Features
 
-- 01-01-1970
+- 04-12-2026
   - metrics: Adding a central model for metrics
     [#175](https://github.com/cloudoperators/rootstock/pull/175)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 01-01-1970
+  - filters: Add filter logic for redfish
+    [#176](https://github.com/cloudoperators/rootstock/pull/176)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 

@@ -18,18 +18,18 @@ type Cache interface {
 	//
 	// The returned Metric is not safe to read concurrently with Upsert; callers
 	// that only need to render metrics for Prometheus should use Render instead.
-	Get(key string) (Metric, error)
+	Get(key ID) (Metric, error)
 	// GetAll returns the current content of the cache
-	GetAll() map[string]Metric
+	GetAll() map[ID]Metric
 	// Delete removes the metric stored under key. It returns an error if the key is
 	// absent.
-	Delete(key string) error
+	Delete(key ID) error
 }
 
 // Metric is a single scraped sample that can be rendered as a Prometheus metric.
 type Metric interface {
 	// ID returns the metric's unique cache key, derived from its key and labels.
-	ID() string
+	ID() ID
 	// AddMeta merges the labels carried by meta into the metric's label set.
 	AddMeta(meta Metadata)
 	// SetValue updates the metric's value and timestamp.

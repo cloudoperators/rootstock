@@ -141,7 +141,7 @@ func TestMetricCacheGet(t *testing.T) {
 	tests := []struct {
 		name    string
 		seed    []*metric
-		key     string
+		key     ID
 		want    *metric
 		wantErr string
 	}{
@@ -190,7 +190,7 @@ func TestMetricCacheDelete(t *testing.T) {
 	tests := []struct {
 		name    string
 		seed    []*metric
-		key     string
+		key     ID
 		wantErr string
 	}{
 		{
