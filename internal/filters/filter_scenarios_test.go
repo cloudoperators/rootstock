@@ -199,11 +199,11 @@ func rulesByID(rules ...Rule) map[metric.ID]Rule {
 
 // wantMultiManuf is the fully-resolved filterConfig expected after parsing
 // filterContentMultiManuf, including the origin labels injected by Update.
-var wantMultiManuf = filterFile[rules]{Filters: filters[rules]{
+var wantMultiManuf = filterFile[Rules]{Filters: filters[Rules]{
 	metric.Redfish: {
-		"Panduit": manufactorerFilters[rules]{
+		"Panduit": manufactorerFilters[Rules]{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
-			Rules: rules{
+			Rules: Rules{
 				metricsRoute: rulesByID(
 					Rule{
 						Key:   "power_watts",
@@ -218,9 +218,9 @@ var wantMultiManuf = filterFile[rules]{Filters: filters[rules]{
 				),
 			},
 		},
-		"Raritan": manufactorerFilters[rules]{
+		"Raritan": manufactorerFilters[Rules]{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
-			Rules: rules{
+			Rules: Rules{
 				metricsRoute: rulesByID(
 					Rule{
 						Key:   "energy_kwh",
@@ -240,11 +240,11 @@ var wantMultiManuf = filterFile[rules]{Filters: filters[rules]{
 
 // wantFilterA and wantFilterB are the fully-resolved filterConfig values
 // expected after parsing filterContentA and filterContentB respectively.
-var wantFilterA = filterFile[rules]{Filters: filters[rules]{
+var wantFilterA = filterFile[Rules]{Filters: filters[Rules]{
 	metric.Redfish: {
-		"Panduit": manufactorerFilters[rules]{
+		"Panduit": manufactorerFilters[Rules]{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
-			Rules: rules{
+			Rules: Rules{
 				metricsRoute: rulesByID(
 					Rule{
 						Key:   "power_watts",
@@ -262,11 +262,11 @@ var wantFilterA = filterFile[rules]{Filters: filters[rules]{
 	},
 }}
 
-var wantFilterB = filterFile[rules]{Filters: filters[rules]{
+var wantFilterB = filterFile[Rules]{Filters: filters[Rules]{
 	metric.SNMP: {
-		"APC": manufactorerFilters[rules]{
+		"APC": manufactorerFilters[Rules]{
 			Metadata: "/snmp",
-			Rules: rules{
+			Rules: Rules{
 				"/snmp/power": rulesByID(
 					Rule{
 						Key:   "load_watts",
@@ -313,7 +313,7 @@ func exampleRuleLabels(route string, extra map[string]string) map[string]string 
 
 // wantExampleRedfishPanduitRules is the fully-resolved set of rules returned by
 // GetRules(Redfish, "Panduit") for exampleFilterContent, keyed by route and id.
-var wantExampleRedfishPanduitRules = rules{
+var wantExampleRedfishPanduitRules = Rules{
 	metricsRoute: rulesByID(
 		Rule{
 			Key:    "power_watts",

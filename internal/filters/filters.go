@@ -15,7 +15,7 @@ import (
 
 var (
 	lock         sync.RWMutex
-	filterConfig filterFile[rules]
+	filterConfig filterFile[Rules]
 )
 
 const (
@@ -39,6 +39,7 @@ func Update(filterContent []byte) error {
 		return fmt.Errorf("parsing filter content error: %w", err)
 	}
 
+	// TODO: route labels must have wildcards resolved
 	injectOriginLabels(raw)
 
 	parsed, err := buildFilterFile(raw)
@@ -57,18 +58,18 @@ func Update(filterContent []byte) error {
 // metricID representation. It returns an error when the definition references an
 // unknown protocol, or when two rules within the same route share the same id
 // (i.e. the same (key, labels) combination).
-func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[rules], error) {
-	res := filterFile[rules]{Filters: make(filters[rules], len(raw.Filters))}
+func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
+	res := filterFile[Rules]{Filters: make(filters[Rules], len(raw.Filters))}
 
 	for protocol, manufacturers := range raw.Filters {
 		if !metric.ValidProtocol(protocol) {
-			return filterFile[rules]{}, fmt.Errorf("unknown protocol %q", protocol)
+			return filterFile[Rules]{}, fmt.Errorf("unknown protocol %q", protocol)
 		}
 
-		resManuf := make(map[string]manufactorerFilters[rules], len(manufacturers))
+		resManuf := make(map[string]manufactorerFilters[Rules], len(manufacturers))
 
 		for manufacturer, mf := range manufacturers {
-			outRules := make(rules, len(mf.Rules))
+			outRules := make(Rules, len(mf.Rules))
 
 			for route, rs := range mf.Rules {
 				routeRules := make(map[metric.ID]Rule, len(rs))
@@ -76,7 +77,7 @@ func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[rules], error) {
 				for _, rule := range rs {
 					rid := metric.GetID(rule.Key, rule.Labels)
 					if _, ok := routeRules[rid]; ok {
-						return filterFile[rules]{}, fmt.Errorf(
+						return filterFile[Rules]{}, fmt.Errorf(
 							"duplicate rule id %q within protocol %q manufacturer %q route %q",
 							rid, protocol, manufacturer, route,
 						)
@@ -88,7 +89,7 @@ func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[rules], error) {
 				outRules[route] = routeRules
 			}
 
-			resManuf[manufacturer] = manufactorerFilters[rules]{Metadata: mf.Metadata, Rules: outRules}
+			resManuf[manufacturer] = manufactorerFilters[Rules]{Metadata: mf.Metadata, Rules: outRules}
 		}
 
 		res.Filters[protocol] = resManuf
@@ -127,13 +128,13 @@ func GetMetaRoute(protocol metric.Protocol, manufacturer string) (string, error)
 // route URI and then by rule id.
 //
 
-func GetRules(protocol metric.Protocol, manufacturer string) (rules, error) {
+func GetRules(protocol metric.Protocol, manufacturer string) (Rules, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
 		return nil, err
 	}
 
-	res := make(rules, len(m.Rules))
+	res := make(Rules, len(m.Rules))
 	for route, rules := range m.Rules {
 		res[route] = maps.Clone(rules)
 	}
@@ -163,16 +164,32 @@ func GetRule(protocol metric.Protocol, manufacturer string, id metric.ID) (Rule,
 	return Rule{}, fmt.Errorf("unknown rule %q for protocol %q manufacturer %q", id, protocol, manufacturer)
 }
 
+// GetRoutes returns the route URIs defined for the given protocol and
+// manufacturer.
+func GetRoutes(protocol metric.Protocol, manufacturer string) ([]string, error) {
+	m, err := lookup(protocol, manufacturer)
+	if err != nil {
+		return nil, err
+	}
+
+	routes := make([]string, 0, len(m.Rules))
+	for route := range m.Rules {
+		routes = append(routes, route)
+	}
+
+	return routes, nil
+}
+
 // filterFile is the in-memory representation of the metrics filter config. Its
 // rules are keyed by an id derived from each rule's (key, labels) combination.
-type filterFile[r rulesRaw | rules] struct {
+type filterFile[r rulesRaw | Rules] struct {
 	Filters filters[r] `yaml:"filters"`
 }
 
 // filters are sorted by protocol (snmp or redfish) and manufacturer
-type filters[r rulesRaw | rules] map[metric.Protocol]map[string]manufactorerFilters[r]
+type filters[r rulesRaw | Rules] map[metric.Protocol]map[string]manufactorerFilters[r]
 
-type manufactorerFilters[r rulesRaw | rules] struct {
+type manufactorerFilters[r rulesRaw | Rules] struct {
 	Metadata string `yaml:"metadata"`
 	Rules    r      `yaml:"rules"`
 }
@@ -181,8 +198,8 @@ type manufactorerFilters[r rulesRaw | rules] struct {
 // the list of rules (where the metricID can be derived from the rule key and labels)
 type rulesRaw map[string][]Rule
 
-// rules are sorted by redfish route and the unique metricID
-type rules map[string]map[metric.ID]Rule
+// Rules are sorted by redfish route and the unique metricID
+type Rules map[string]map[metric.ID]Rule
 
 // injectOriginLabels adds the protocol, manufacturer and route labels to every
 // rule so that metrics produced from different origins remain distinguishable.
@@ -207,36 +224,20 @@ func injectOriginLabels(file filterFile[rulesRaw]) {
 	}
 }
 
-// GetRoutes returns the route URIs defined for the given protocol and
-// manufacturer.
-func GetRoutes(protocol metric.Protocol, manufacturer string) ([]string, error) {
-	m, err := lookup(protocol, manufacturer)
-	if err != nil {
-		return nil, err
-	}
-
-	routes := make([]string, 0, len(m.Rules))
-	for route := range m.Rules {
-		routes = append(routes, route)
-	}
-
-	return routes, nil
-}
-
 // lookup resolves the manufacturer definition for the given protocol and
 // manufacturer, returning a descriptive error when either is unknown.
-func lookup(protocol metric.Protocol, manufacturer string) (manufactorerFilters[rules], error) {
+func lookup(protocol metric.Protocol, manufacturer string) (manufactorerFilters[Rules], error) {
 	lock.RLock()
 	defer lock.RUnlock()
 
 	manufacturers, ok := filterConfig.Filters[protocol]
 	if !ok {
-		return manufactorerFilters[rules]{}, fmt.Errorf("unknown protocol %q", protocol)
+		return manufactorerFilters[Rules]{}, fmt.Errorf("unknown protocol %q", protocol)
 	}
 
 	m, ok := manufacturers[manufacturer]
 	if !ok {
-		return manufactorerFilters[rules]{},
+		return manufactorerFilters[Rules]{},
 			fmt.Errorf("unknown manufacturer %q for protocol %q", manufacturer, protocol)
 	}
 

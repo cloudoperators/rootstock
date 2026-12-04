@@ -19,7 +19,7 @@ func TestUpdate(t *testing.T) {
 		name          string
 		filterContent []string
 		wantErr       string
-		want          []filterFile[rules]
+		want          []filterFile[Rules]
 		// wantFull asserts filterConfig deep-equals the corresponding want
 		// entry after each Update. When false, only the presence of each want
 		// entry's protocol/manufacturer keys is checked (used for the large
@@ -29,18 +29,18 @@ func TestUpdate(t *testing.T) {
 		{
 			name:          "parses the example filter.yaml",
 			filterContent: []string{exampleFilterContent},
-			want:          []filterFile[rules]{{Filters: filters[rules]{metric.Redfish: {"Panduit": {}}}}},
+			want:          []filterFile[Rules]{{Filters: filters[Rules]{metric.Redfish: {"Panduit": {}}}}},
 		},
 		{
 			name:          "parses multiple manufacturers",
 			filterContent: []string{filterContentMultiManuf},
-			want:          []filterFile[rules]{wantMultiManuf},
+			want:          []filterFile[Rules]{wantMultiManuf},
 			wantFull:      true,
 		},
 		{
 			name:          "reloads filters replacing previous content",
 			filterContent: []string{filterContentA, filterContentB},
-			want:          []filterFile[rules]{wantFilterA, wantFilterB},
+			want:          []filterFile[Rules]{wantFilterA, wantFilterB},
 			wantFull:      true,
 		},
 		{
@@ -161,7 +161,7 @@ func TestGetRules(t *testing.T) {
 		name         string
 		protocol     metric.Protocol
 		manufacturer string
-		want         rules
+		want         Rules
 		wantErr      string
 	}{
 		{
