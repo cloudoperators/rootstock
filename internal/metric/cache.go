@@ -87,6 +87,7 @@ func (c *cache) GetAll() map[string]Metric {
 
 	res := make(map[string]Metric, len(c.data))
 	maps.Copy(res, c.data)
+
 	return res
 }
 
