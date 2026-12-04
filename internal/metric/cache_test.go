@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,7 +22,7 @@ func newTestMetric(value float64) *metric {
 		Type:   Gauge,
 		Labels: map[string]string{"pdu_id": "1"},
 	}
-	m.buildDesc()
+	m.desc = prometheus.NewDesc(m.Key, m.Help, nil, m.Labels)
 
 	return m
 }
@@ -260,7 +261,7 @@ func TestMetricCacheDelete(t *testing.T) {
 }
 
 // TestMetricCacheConcurrency exercises the async-update vs. scrape pattern: writers
-// call Update on a shared cached metric while readers render all metrics via Render.
+// call Update on a shared cached metric while readers snapshot all metrics via GetAll.
 // Thread safety is ensured by the cache, so both paths go through its lock. Run
 // under `go test -race` to surface data races.
 func TestMetricCacheConcurrency(t *testing.T) {
@@ -297,8 +298,10 @@ func TestMetricCacheConcurrency(t *testing.T) {
 			defer wg.Done()
 
 			for range iterations {
-				_, err := c.Render()
-				assert.NoError(t, err)
+				// GetAll snapshots the map under the cache's read lock, serializing
+				// against concurrent Update calls.
+				all := c.GetAll()
+				assert.Contains(t, all, key)
 			}
 		}()
 	}

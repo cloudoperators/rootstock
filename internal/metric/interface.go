@@ -22,9 +22,8 @@ type Cache interface {
 	// The returned Metric is not safe to read concurrently with Update; callers
 	// that only need to render metrics for Prometheus should use Render instead.
 	Get(key string) (Metric, error)
-	// Render builds and returns the prometheus.Metric for every cached metric. It
-	// holds the cache read lock for the duration so it is serialized against Update.
-	Render() ([]prometheus.Metric, error)
+	// GetAll returns the current content of the cache
+	GetAll() map[string]Metric
 	// Delete removes the metric stored under key. It returns an error if the key is
 	// absent.
 	Delete(key string) error
@@ -37,7 +36,7 @@ type Metric interface {
 	// AddMeta merges the labels carried by meta into the metric's label set.
 	AddMeta(meta Metadata)
 	// SetValue updates the metric's value and timestamp.
-	SetValue(value float64, timestamp time.Time)
+	SetValue(timestamp time.Time, value float64)
 	// PrometheusMetric renders the metric as a prometheus.Metric.
 	PrometheusMetric() (prometheus.Metric, error)
 
