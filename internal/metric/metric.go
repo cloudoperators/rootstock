@@ -4,9 +4,7 @@
 package metric
 
 import (
-	"fmt"
 	"maps"
-	"sort"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -49,13 +47,10 @@ func New(
 	}
 
 	res.AddMeta(meta)
-	res.buildDesc()
+
+	res.desc = prometheus.NewDesc(res.Key, res.Help, nil, res.Labels)
 
 	return res
-}
-
-func GetID(key string, labels map[string]string) ID {
-	return ID(fmt.Sprintf("%s-%+v", key, labels))
 }
 
 // metric is the common output of any scraper before translation into Prometheus metrics.
@@ -72,11 +67,7 @@ type metric struct {
 	Type      Type
 	Timestamp time.Time
 
-	// desc and labelValues are the prometheus descriptor and its sorted label values.
-	// They are derived from the immutable Key, Help and Labels fields and are built
-	// eagerly via buildDesc so repeated scrapes do not re-hash the fqName and labels.
-	desc        *prometheus.Desc
-	labelValues []string
+	desc *prometheus.Desc
 }
 
 func (m *metric) AddMeta(meta Metadata) {
@@ -91,7 +82,7 @@ func (m *metric) ID() ID {
 
 // SetValue updates the metric's value and timestamp. Callers must serialize SetValue
 // against PrometheusMetric (the Cache does this).
-func (m *metric) SetValue(value float64, timestamp time.Time) {
+func (m *metric) SetValue(timestamp time.Time, value float64) {
 	m.Value = value
 	m.Timestamp = timestamp
 }
@@ -125,11 +116,7 @@ func (m *metric) valueType() prometheus.ValueType {
 // reusing the pre-built descriptor and label values. Callers must serialize this
 // against SetValue (the Cache does this).
 func (m *metric) PrometheusMetric() (prometheus.Metric, error) {
-	if m.desc == nil {
-		m.buildDesc()
-	}
-
-	metric, err := prometheus.NewConstMetric(m.desc, m.valueType(), m.Value, m.labelValues...)
+	metric, err := prometheus.NewConstMetric(m.desc, m.valueType(), m.Value)
 	if err != nil {
 		return nil, err
 	}
@@ -139,24 +126,4 @@ func (m *metric) PrometheusMetric() (prometheus.Metric, error) {
 	}
 
 	return metric, nil
-}
-
-// buildDesc builds the prometheus descriptor and the sorted label values from the
-// immutable Key, Help and Labels fields. It is called eagerly when a Metric is
-// constructed (New) or inserted into the Cache (Create).
-func (m *metric) buildDesc() {
-	labelKeys := make([]string, 0, len(m.Labels))
-	for k := range m.Labels {
-		labelKeys = append(labelKeys, k)
-	}
-
-	sort.Strings(labelKeys)
-
-	labelValues := make([]string, 0, len(labelKeys))
-	for _, k := range labelKeys {
-		labelValues = append(labelValues, m.Labels[k])
-	}
-
-	m.labelValues = labelValues
-	m.desc = prometheus.NewDesc(m.Key, m.Help, labelKeys, nil)
 }

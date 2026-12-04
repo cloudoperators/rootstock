@@ -298,7 +298,7 @@ func TestMetricSetValue(t *testing.T) {
 
 			m := New("pdu_power_watts", map[string]string{"pdu_id": "1"}, 1, Gauge, "help", &fixedTime, nil)
 
-			m.SetValue(tt.value, tt.timestamp)
+			m.SetValue(tt.timestamp, tt.value)
 
 			read := m.Read()
 			assert.InDelta(t, tt.value, read.Value, 0)

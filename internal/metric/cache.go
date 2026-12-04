@@ -5,10 +5,9 @@ package metric
 
 import (
 	"fmt"
+	"maps"
 	"sync"
 	"time"
-
-	"github.com/prometheus/client_golang/prometheus"
 )
 
 var (
@@ -23,23 +22,21 @@ var (
 
 // NewCache creates an empty MetricCache.
 func NewCache() Cache {
-	return &metricCache{
-		data: make(map[ID]Metric),
-	}
+	return &cache{data: make(map[ID]Metric)}
 }
 
-// metricCache is a thread-safe in-memory store of Metric keyed by an arbitrary
+// cache is a thread-safe in-memory store of Metric keyed by an arbitrary
 // string (e.g. the metric fqName plus its distinguishing labels).
-type metricCache struct {
-	mu   sync.RWMutex
+type cache struct {
+	lock sync.RWMutex
 	data map[ID]Metric
 }
 
 // Create inserts a new metric under key. It returns ErrMetricExists if the key is
 // already present; use Update to change the value of an existing metric.
-func (c *metricCache) Create(m Metric) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *cache) Create(m Metric) error {
+	c.lock.Lock()
+	defer c.lock.Unlock()
 
 	key := m.ID()
 	if _, exists := c.data[key]; exists {
@@ -57,24 +54,24 @@ func (c *metricCache) Create(m Metric) error {
 //
 // The write lock is held while the stored Metric is mutated so Update is
 // serialized against Render.
-func (c *metricCache) Update(key ID, value float64, timestamp time.Time) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *cache) Update(key ID, value float64, timestamp time.Time) error {
+	c.lock.Lock()
+	defer c.lock.Unlock()
 
 	m, exists := c.data[key]
 	if !exists {
 		return fmt.Errorf(ErrMetricNotFound, key)
 	}
 
-	m.SetValue(value, timestamp)
+	m.SetValue(timestamp, value)
 
 	return nil
 }
 
 // Get returns the metric stored under key, or ErrMetricNotFound if absent.
-func (c *metricCache) Get(key ID) (Metric, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+func (c *cache) Get(key ID) (Metric, error) {
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 
 	m, exists := c.data[key]
 	if !exists {
@@ -84,32 +81,21 @@ func (c *metricCache) Get(key ID) (Metric, error) {
 	return m, nil
 }
 
-// Render builds the prometheus.Metric for every cached metric while holding the
-// read lock, so it is serialized against Update and never observes a torn value or
-// timestamp.
-func (c *metricCache) Render() ([]prometheus.Metric, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+func (c *cache) GetAll() map[ID]Metric {
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 
-	metrics := make([]prometheus.Metric, 0, len(c.data))
+	res := make(map[ID]Metric, len(c.data))
+	maps.Copy(res, c.data)
 
-	for _, m := range c.data {
-		pm, err := m.PrometheusMetric()
-		if err != nil {
-			return nil, err
-		}
-
-		metrics = append(metrics, pm)
-	}
-
-	return metrics, nil
+	return res
 }
 
 // Delete removes the metric stored under key. It returns ErrMetricNotFound if the
 // key is not present.
-func (c *metricCache) Delete(key ID) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *cache) Delete(key ID) error {
+	c.lock.Lock()
+	defer c.lock.Unlock()
 
 	if _, exists := c.data[key]; !exists {
 		return fmt.Errorf(ErrMetricNotFound, key)
