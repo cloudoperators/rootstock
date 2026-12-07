@@ -405,8 +405,10 @@ func TestNewScraper_TwoPDUsProduceDistinctMetrics(t *testing.T) {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w,
-			`{"Members":[{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1"},{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/2"}]}`,
+		fmt.Fprintf(w,
+			`{"Members":[{"@odata.id":%q},{"@odata.id":%q}]}`,
+			"/redfish/v1/PowerEquipment/RackPDUs/1",
+			"/redfish/v1/PowerEquipment/RackPDUs/2",
 		)
 	})
 	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1", func(w http.ResponseWriter, _ *http.Request) {
@@ -482,7 +484,7 @@ func TestNewScraper_MetricLabels(t *testing.T) {
 	}
 
 	assert.Equal(t, "power_watts", rm.Key)
-	assert.Equal(t, 1234.5, rm.Value)
+	assert.InEpsilon(t, 1234.5, rm.Value, 1e-9)
 
 	// Origin labels — injected by injectOriginLabels, route overwritten by rule.Apply.
 	assert.Equal(t, "redfish", rm.Labels["protocol"])

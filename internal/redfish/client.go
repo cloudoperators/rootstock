@@ -17,6 +17,7 @@ import (
 
 // Client is the interface the scraper uses to fetch JSON from a PDU.
 type Client interface {
+	// invokes the "http.Get" method and parses the response into the provided result
 	Get(ctx context.Context, urlPath string, result any) error
 }
 

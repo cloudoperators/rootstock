@@ -45,30 +45,9 @@ func NewScraper(
 			return 0, fmt.Errorf("get meta route for %q: %w", job.Manufacturer, err)
 		}
 
-		metaURLs, err := resolvePattern(ctx, client, logger, metaRoute, collectionCache)
+		metas, err := fetchMetadata(ctx, client, logger, job.IP, metaRoute, collectionCache)
 		if err != nil {
-			return 0, fmt.Errorf("resolve metadata pattern for %s: %w", job.IP, err)
-		}
-
-		metas := make(map[string]metric.Metadata, len(metaURLs))
-		for _, u := range metaURLs {
-			var raw json.RawMessage
-			if err := client.Get(ctx, u, &raw); err != nil {
-				logger.Warn("skipping metadata URL", "url", u, log.KeyError, err)
-				continue
-			}
-
-			meta, err := metric.NewMeta(raw, job.IP, metric.Redfish)
-			if err != nil {
-				logger.Warn("skipping metadata URL", "url", u, log.KeyError, err)
-				continue
-			}
-
-			metas[u] = meta
-		}
-
-		if len(metas) == 0 {
-			return 0, fmt.Errorf("no metadata fetched for %s", job.IP)
+			return 0, err
 		}
 
 		// Step 2: get the route patterns and rules for this manufacturer.
@@ -82,45 +61,8 @@ func NewScraper(
 			return 0, fmt.Errorf("get rules for %q: %w", job.Manufacturer, err)
 		}
 
-		now := time.Now().UTC()
-		scraped := 0
-
 		// Step 3: for each route pattern, expand wildcards, fetch raw JSON, apply rules.
-		for _, pattern := range routes {
-			urls, err := resolvePattern(ctx, client, logger, pattern, collectionCache)
-			if err != nil {
-				logger.Warn("skipping pattern", "pattern", pattern, log.KeyError, err)
-				continue
-			}
-
-			for _, u := range urls {
-				var raw json.RawMessage
-				if err := client.Get(ctx, u, &raw); err != nil {
-					logger.Warn("skipping URL", "url", u, log.KeyError, err)
-					continue
-				}
-
-				// Walk up the URL path to find the PDU metadata for this URL.
-				meta := findMeta(u, metas)
-				if meta == nil {
-					logger.Warn("no metadata found for URL, metric will have no device labels", "url", u)
-				}
-
-				for _, rule := range allRules[pattern] {
-					// Pass the actual resolved URL as route — rule.Apply writes it
-					// into the route label, overwriting the pattern stored in the config.
-					m, err := rule.Apply(raw, u, &now, meta)
-					if err != nil {
-						logger.Warn("rule apply failed", "url", u, "rule", rule.Key, log.KeyError, err)
-						continue
-					}
-
-					cache.Upsert(m)
-
-					scraped++
-				}
-			}
-		}
+		scraped := processRoutes(ctx, client, logger, cache, routes, allRules, metas, collectionCache)
 
 		logger.Info("scrape complete",
 			"ip", job.IP,
@@ -130,6 +72,138 @@ func NewScraper(
 
 		return http.StatusOK, nil
 	}
+}
+
+// fetchMetadata resolves the metadata URL pattern and fetches one Metadata per
+// PDU. It returns an error if no metadata could be fetched.
+func fetchMetadata(
+	ctx context.Context,
+	client Client,
+	logger log.MinInterface,
+	deviceIP string,
+	metaRoute string,
+	collectionCache map[string]map[string]any,
+) (map[string]metric.Metadata, error) {
+	metaURLs, err := resolvePattern(ctx, client, logger, metaRoute, collectionCache)
+	if err != nil {
+		return nil, fmt.Errorf("resolve metadata pattern for %s: %w", deviceIP, err)
+	}
+
+	metas := make(map[string]metric.Metadata, len(metaURLs))
+
+	for _, u := range metaURLs {
+		meta, ok := fetchOneMeta(ctx, client, logger, deviceIP, u)
+		if !ok {
+			continue
+		}
+
+		metas[u] = meta
+	}
+
+	if len(metas) == 0 {
+		return nil, fmt.Errorf("no metadata fetched for %s", deviceIP)
+	}
+
+	return metas, nil
+}
+
+// fetchOneMeta fetches and parses the metadata document at a single URL. It
+// returns ok=false (after logging) when the fetch or parse fails.
+func fetchOneMeta(
+	ctx context.Context,
+	client Client,
+	logger log.MinInterface,
+	deviceIP string,
+	u string,
+) (metric.Metadata, bool) {
+	var raw json.RawMessage
+	if err := client.Get(ctx, u, &raw); err != nil {
+		logger.Warn("skipping metadata URL", "url", u, log.KeyError, err)
+		return nil, false
+	}
+
+	meta, err := metric.NewMeta(raw, deviceIP, metric.Redfish)
+	if err != nil {
+		logger.Warn("skipping metadata URL", "url", u, log.KeyError, err)
+		return nil, false
+	}
+
+	return meta, true
+}
+
+// processRoutes expands each route pattern, fetches the raw JSON for every
+// resolved URL, applies the matching rules, and upserts the resulting metrics
+// into the cache. It returns the number of metrics scraped.
+func processRoutes(
+	ctx context.Context,
+	client Client,
+	logger log.MinInterface,
+	cache metric.Cache,
+	routes []string,
+	allRules filters.Rules,
+	metas map[string]metric.Metadata,
+	collectionCache map[string]map[string]any,
+) int {
+	now := time.Now().UTC()
+	scraped := 0
+
+	for _, pattern := range routes {
+		urls, err := resolvePattern(ctx, client, logger, pattern, collectionCache)
+		if err != nil {
+			logger.Warn("skipping pattern", "pattern", pattern, log.KeyError, err)
+			continue
+		}
+
+		for _, u := range urls {
+			scraped += processURL(ctx, client, logger, cache, u, allRules[pattern], metas, &now)
+		}
+	}
+
+	return scraped
+}
+
+// processURL fetches the raw JSON at a single URL and applies every rule to it,
+// upserting the resulting metrics into the cache. It returns the number of
+// metrics produced for this URL.
+func processURL(
+	ctx context.Context,
+	client Client,
+	logger log.MinInterface,
+	cache metric.Cache,
+	u string,
+	rules map[metric.ID]filters.Rule,
+	metas map[string]metric.Metadata,
+	now *time.Time,
+) int {
+	var raw json.RawMessage
+	if err := client.Get(ctx, u, &raw); err != nil {
+		logger.Warn("skipping URL", "url", u, log.KeyError, err)
+		return 0
+	}
+
+	// Walk up the URL path to find the PDU metadata for this URL.
+	meta := findMeta(u, metas)
+	if meta == nil {
+		logger.Warn("no metadata found for URL, metric will have no device labels", "url", u)
+	}
+
+	scraped := 0
+
+	for _, rule := range rules {
+		// Pass the actual resolved URL as route — rule.Apply writes it
+		// into the route label, overwriting the pattern stored in the config.
+		m, err := rule.Apply(raw, u, now, meta)
+		if err != nil {
+			logger.Warn("rule apply failed", "url", u, "rule", rule.Key, log.KeyError, err)
+			continue
+		}
+
+		cache.Upsert(m)
+
+		scraped++
+	}
+
+	return scraped
 }
 
 // resolvePattern expands a URL pattern containing # wildcards into a list of
@@ -147,8 +221,8 @@ func resolvePattern(
 	pattern string,
 	collectionCache map[string]map[string]any,
 ) ([]string, error) {
-	before, after, ok0 := strings.Cut(pattern, "/#")
-	if !ok0 {
+	before, after, ok := strings.Cut(pattern, "/#")
+	if !ok {
 		return []string{pattern}, nil
 	}
 
