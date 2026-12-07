@@ -147,14 +147,18 @@ check_registry_port() {
 fetch_greenhouse() {
     log_info "Phase 1: fetch Greenhouse @ ${GREENHOUSE_REF}"
     mkdir -p "$workdir"
-    if [[ -d "${greenhouse_dir}/.git" ]]; then
-        local have
-        have="$(git -C "$greenhouse_dir" describe --tags --always 2>/dev/null || echo unknown)"
-        if [[ "$have" == "$GREENHOUSE_REF" ]]; then
-            log_info "existing clone already at ${GREENHOUSE_REF}, reusing"
-            return
+    if [[ -d "${greenhouse_dir}" ]]; then
+        if [[ -d "${greenhouse_dir}/.git" ]]; then
+            local have
+            have="$(git -C "$greenhouse_dir" describe --tags --always 2>/dev/null || echo unknown)"
+            if [[ "$have" == "$GREENHOUSE_REF" ]]; then
+                log_info "existing clone already at ${GREENHOUSE_REF}, reusing"
+                return
+            fi
+            log_warn "existing clone is at '${have}', re-cloning at ${GREENHOUSE_REF}"
+        else
+            log_warn "incomplete clone found at ${greenhouse_dir}, re-cloning"
         fi
-        log_warn "existing clone is at '${have}', re-cloning at ${GREENHOUSE_REF}"
         rm -rf "$greenhouse_dir"
     fi
     _exec git clone --depth 1 --branch "$GREENHOUSE_REF" "$greenhouse_repo" "$greenhouse_dir"

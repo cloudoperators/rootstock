@@ -48,10 +48,16 @@ spec:
       required: false
       default: false
     - name: snmpExporter.enabled
-      displayName: Enable SNMP Exporter sidecar
+      displayName: Enable SNMP Exporter deployment
       description: >-
-        Deploy SNMP exporter as a sidecar container for monitoring network
-        devices via SNMP. Exposes port 9116 with /snmp endpoint.
+        Deploy SNMP exporter as a separate deployment for monitoring network
+        devices via SNMP. Exposes port 9116 with /snmp endpoint via its own Service.
       type: bool
       required: false
       default: false
+    - name: snmpExporter.replicaCount
+      displayName: SNMP Exporter replica count
+      description: Number of replicas for the SNMP exporter deployment.
+      type: int
+      required: false
+      default: 1

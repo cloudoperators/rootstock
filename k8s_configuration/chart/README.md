@@ -67,19 +67,20 @@ operator supports map values.
 
 See [`values.yaml`](./values.yaml) for the full list. Key options:
 
-| Key                                | Default                            | Description                                    |
-| ---------------------------------- | ---------------------------------- | ---------------------------------------------- |
-| `image.repository`                 | `ghcr.io/cloudoperators/rootstock` | Image repository.                              |
-| `image.tag`                        | `""` (chart version)               | Image tag.                                     |
-| `rootstock.redfish.existingSecret` | `""`                               | Pre-created Secret holding credentials.        |
-| `redfish.access`                   | `{pdu1: {username, password}}`     | Inline per-PDU credentials (renders a Secret). |
-| `rootstock.config.folder`          | `/config`                          | Mount dir for config and credentials.          |
-| `rootstock.port`                   | `9220`                             | Container port.                                |
-| `rootstock.log.level`              | `debug`                            | Log level (`debug`, `info`, `warn`, `error`).  |
-| `rootstock.scrape.timeout`         | `30s`                              | Upstream Redfish scrape timeout.               |
-| `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                              |
-| `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.   |
-| `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter sidecar.              |
+| Key                                | Default                            | Description                                        |
+| ---------------------------------- | ---------------------------------- | -------------------------------------------------- |
+| `image.repository`                 | `ghcr.io/cloudoperators/rootstock` | Image repository.                                  |
+| `image.tag`                        | `""` (chart version)               | Image tag.                                         |
+| `rootstock.redfish.existingSecret` | `""`                               | Pre-created Secret holding credentials.            |
+| `redfish.access`                   | `{pdu1: {username, password}}`     | Inline per-PDU credentials (renders a Secret).     |
+| `rootstock.config.folder`          | `/config`                          | Mount dir for config and credentials.              |
+| `rootstock.port`                   | `9220`                             | Container port.                                    |
+| `rootstock.log.level`              | `debug`                            | Log level (`debug`, `info`, `warn`, `error`).      |
+| `rootstock.scrape.timeout`         | `30s`                              | Upstream Redfish scrape timeout.                   |
+| `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                                  |
+| `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.       |
+| `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter as a separate deployment. |
+| `snmpExporter.replicaCount`        | `1`                                | Number of SNMP exporter replicas.                  |
 
 ## Endpoints
 
@@ -87,17 +88,28 @@ rootstock serves `/healthz`, `/ready`, `/metrics`, and the multi-target
 `/probe?target=<redfish-url>&labels=<pdu_id>` on `rootstock.port` (default
 9220).
 
-## SNMP exporter sidecar (optional)
+## SNMP exporter (optional separate deployment)
 
-When `snmpExporter.enabled=true`, a Prometheus SNMP exporter runs as a sidecar
-on port `9116`, serving `/snmp?target=<device>&module=<module>`. It is **not**
-exposed via the Service — reach it via pod IP or `kubectl port-forward`:
+When `snmpExporter.enabled=true`, a Prometheus SNMP exporter is deployed as a
+**separate deployment** on port `9116`, serving
+`/snmp?target=<device>&module=<module>`. It has its own Service at
+`<release-name>-snmp-exporter:9116`:
 
 ```bash
-kubectl port-forward -n rootstock deployment/rootstock 9116:9116
+# Access via the Service
+kubectl port-forward -n rootstock svc/rootstock-snmp-exporter 9116:9116
 curl "http://localhost:9116/snmp?target=192.168.1.1&module=if_mib"
 ```
 
-Configure it inline under `snmpExporter.config` (an `snmp.yml` with a `modules`
-wrapper), or point `snmpExporter.configFile` at a file in the chart directory
-(see `files/snmp.yml` and `files/README.md`).
+The exporter loads its config from two files passed via separate
+`--config.file` flags (snmp_exporter merges them):
+
+- **`modules`** — defined inline under `snmpExporter.config` in `values.yaml`
+  (non-sensitive OID/metric definitions), rendered into the `snmp-config`
+  ConfigMap as `modules.yaml`.
+- **`auths`** — kept out of the chart entirely and read from a Secret (key
+  `auths.yaml`). Set `snmpExporter.authSecretName` to the Secret name, or let it
+  default to `<release>-snmp-auth`. The Secret is created out-of-band; the
+  Greenhouse dev workflow builds it from `tmp/files/snmp.yaml` via
+  `hack/greenhouse/plugin_control.sh`. snmp_exporter v0.26+ requires this
+  top-level `auths` section.

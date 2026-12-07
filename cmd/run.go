@@ -37,6 +37,11 @@ var (
 		"timeout for scraping upstream APIs (e.g. 15s, 1m)",
 		scrapeTimeoutValue.String(),
 	)
+	snmpExporterURL = NewParameter(
+		"snmp.exporterURL", "SNMP_EXPORTER_URL", "snmp-exporter-url",
+		"URL of the separately-deployed SNMP exporter (e.g. http://snmp-exporter:9116)",
+		"",
+	)
 )
 
 func run() *cobra.Command {
@@ -85,6 +90,7 @@ func run() *cobra.Command {
 
 	port.Register(c.Flags())
 	scrapeTimeout.Register(c.Flags())
+	snmpExporterURL.Register(c.Flags())
 
 	return c
 }
@@ -136,6 +142,7 @@ func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials)
 		l,
 		creds,
 		scrapeTimeoutValue,
+		snmpExporterURL.Value(),
 	)
 	l.Info("starting HTTP server", "port", port.Value())
 	server.ListenAndServe()
