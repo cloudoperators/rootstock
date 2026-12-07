@@ -6,6 +6,7 @@ package redfish
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -248,7 +249,7 @@ func TestResolvePattern(t *testing.T) {
 			pattern: "/redfish/v1/PowerEquipment/RackPDUs/#/Metrics",
 			client: &mockClient{
 				errors: map[string]error{
-					"/redfish/v1/PowerEquipment/RackPDUs": fmt.Errorf("connection refused"),
+					"/redfish/v1/PowerEquipment/RackPDUs": errors.New("connection refused"),
 				},
 			},
 			wantErr: true,
@@ -259,7 +260,12 @@ func TestResolvePattern(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := resolvePattern(context.Background(), tc.client, log.NewMockLogger(), tc.pattern, make(map[string]map[string]any))
+			got, err := resolvePattern(
+				context.Background(),
+				tc.client,
+				log.NewMockLogger(),
+				tc.pattern, make(map[string]map[string]any),
+			)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
@@ -287,7 +293,7 @@ const scraperFilterContent = `filters:
               uri: ."@odata.id"
 `
 
-// newScraperTestServer returns a TLS httptest.Server serving the minimum set of
+// newScraperTestServer returns a TLS [httptest.Server] serving the minimum set of
 // Redfish endpoints the scraper will call. TLS is required because NewScraper
 // hardcodes "https://"; the client's InsecureSkipVerify accepts the test cert.
 func newScraperTestServer(t *testing.T) *httptest.Server {
@@ -304,7 +310,9 @@ func newScraperTestServer(t *testing.T) *httptest.Server {
 	})
 
 	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1/Metrics", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1/Metrics","Id":"Metrics","PowerWatts":{"Reading":1234.5}}`)
+		fmt.Fprint(w,
+			`{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1/Metrics","Id":"Metrics","PowerWatts":{"Reading":1234.5}}`,
+		)
 	})
 
 	return httptest.NewTLSServer(mux)
@@ -397,7 +405,9 @@ func TestNewScraper_TwoPDUsProduceDistinctMetrics(t *testing.T) {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Members":[{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1"},{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/2"}]}`)
+		fmt.Fprint(w,
+			`{"Members":[{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1"},{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/2"}]}`,
+		)
 	})
 	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"Manufacturer":"Panduit","Name":"PDU-A","SerialNumber":"SN001"}`)
@@ -522,7 +532,10 @@ func TestNewScraper_DataFetchFails_OtherPDUSucceeds(t *testing.T) {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Members":[{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1"},{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/2"}]}`)
+		fmt.Fprintf(w, `{"Members":[{"@odata.id":%q},{"@odata.id":%q}]}`,
+			"/redfish/v1/PowerEquipment/RackPDUs/1",
+			"/redfish/v1/PowerEquipment/RackPDUs/2",
+		)
 	})
 	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"Manufacturer":"Panduit","Name":"PDU-A","SerialNumber":"SN001"}`)

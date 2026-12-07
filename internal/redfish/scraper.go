@@ -115,12 +115,7 @@ func NewScraper(
 						continue
 					}
 
-					if err := cache.Create(m); err != nil {
-						// Already present from a previous scrape cycle — update value only.
-						if err2 := cache.Update(m.ID(), m.Read().Value, now); err2 != nil {
-							logger.Warn("cache write failed", "id", m.ID(), log.KeyError, err2)
-						}
-					}
+					cache.Upsert(m)
 
 					scraped++
 				}
@@ -145,14 +140,20 @@ func NewScraper(
 //
 //	fetches /redfish/v1/PowerEquipment/RackPDUs → members [/RackPDUs/1, /RackPDUs/2]
 //	returns [/RackPDUs/1/Metrics, /RackPDUs/2/Metrics]
-func resolvePattern(ctx context.Context, client Client, logger log.MinInterface, pattern string, collectionCache map[string]map[string]any) ([]string, error) {
-	idx := strings.Index(pattern, "/#")
-	if idx == -1 {
+func resolvePattern(
+	ctx context.Context,
+	client Client,
+	logger log.MinInterface,
+	pattern string,
+	collectionCache map[string]map[string]any,
+) ([]string, error) {
+	before, after, ok0 := strings.Cut(pattern, "/#")
+	if !ok0 {
 		return []string{pattern}, nil
 	}
 
-	prefix := pattern[:idx]
-	rest := pattern[idx+2:]
+	prefix := before
+	rest := after
 
 	collection, ok := collectionCache[prefix]
 	if !ok {
