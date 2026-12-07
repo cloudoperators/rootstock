@@ -17,9 +17,13 @@ and this project adheres to
     [#175](https://github.com/cloudoperators/rootstock/pull/175)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 01-01-1970
   - filters: Add filter logic for redfish
     [#176](https://github.com/cloudoperators/rootstock/pull/176)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 01-01-1970
+  - cache: Replace insert and update by upsert
+    [#178](https://github.com/cloudoperators/rootstock/pull/178)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
