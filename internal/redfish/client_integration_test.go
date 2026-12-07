@@ -31,46 +31,33 @@ var mockupBase = func() string {
 	if v := os.Getenv("REDFISH_MOCKUP_URL"); v != "" {
 		return v
 	}
+
 	return "http://localhost:8000"
 }()
 
 func newIntegrationClient(t *testing.T) redfish.Client {
 	t.Helper()
+
 	base, err := url.Parse(mockupBase)
 	if err != nil {
 		t.Fatalf("parse base URL: %v", err)
 	}
+
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
 	return redfish.NewClient(base, logger, "admin", "password", 10*time.Second)
 }
 
-// TestLoginIntegration verifies that Login() reaches the API, sends credentials,
-// and successfully parses the X-Auth-Token from the response headers.
-func TestLoginIntegration(t *testing.T) {
-	t.Logf("  %-22s: POST /redfish/v1/SessionService/Sessions", "endpoint")
-	client := newIntegrationClient(t)
-	ctx := context.Background()
-	if err := client.Login(ctx); err != nil {
-		t.Fatalf("Login failed: %v", err)
-	}
-	defer client.Close(ctx)
-	t.Logf("  %-22s: session created, X-Auth-Token received", "result")
-}
-
-// TestLoginAndCloseIntegration verifies the full session lifecycle:
-// Login creates a session, Close deletes it.
-func TestLoginAndCloseIntegration(t *testing.T) {
-	t.Logf("  %-22s: POST sessions → DELETE session", "flow")
+// TestGetRackPDUsIntegration verifies that Get can reach the PDU collection endpoint.
+func TestGetRackPDUsIntegration(t *testing.T) {
+	t.Logf("  %-22s: GET /redfish/v1/PowerEquipment/RackPDUs", "endpoint")
 	client := newIntegrationClient(t)
 	ctx := context.Background()
 
-	if err := client.Login(ctx); err != nil {
-		t.Fatalf("Login failed: %v", err)
+	var result map[string]any
+	if err := client.Get(ctx, "/redfish/v1/PowerEquipment/RackPDUs", &result); err != nil {
+		t.Fatalf("Get failed: %v", err)
 	}
-	t.Logf("  %-22s: session created", "login")
 
-	if err := client.Close(ctx); err != nil {
-		t.Fatalf("Close failed: %v", err)
-	}
-	t.Logf("  %-22s: session deleted", "close")
+	t.Logf("  %-22s: %d keys in response", "result", len(result))
 }

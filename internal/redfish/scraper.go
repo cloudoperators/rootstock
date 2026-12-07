@@ -13,23 +13,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudoperators/rootstock/internal/filters"
 	"github.com/cloudoperators/rootstock/internal/manager"
-	"github.com/cloudoperators/rootstock/internal/model"
+	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/pkg/log"
 )
 
-type ScrapeResult struct {
-	DeviceIP string
-	Metadata map[string]model.Metadata
-	Routes   map[string][]byte
-}
-
-// NewScraper returns a function that the manager calls for each scrape job.
+// NewScraper returns a scraper function that satisfies the manager's scraper
+// signature. It is called once per device per scrape interval.
 func NewScraper(
 	logger log.MinInterface,
 	timeout time.Duration,
-	metadataPattern string,
-	urlPatterns []string,
+	cache metric.Cache,
 ) func(ctx context.Context, job manager.ScrapeJob) (int, error) {
 	return func(ctx context.Context, job manager.ScrapeJob) (int, error) {
 		baseURL, err := url.Parse("https://" + job.IP)
@@ -39,78 +34,118 @@ func NewScraper(
 
 		client := NewClient(baseURL, logger, job.Username, job.Password, timeout)
 
-		err = client.Login(ctx)
+		// collectionCache avoids re-fetching the same collection URL more than once
+		// within a single scrape (metadata pattern and data routes often share the
+		// same collection prefix).
+		collectionCache := make(map[string]map[string]any)
+
+		// Step 1: resolve the metadata URL pattern and fetch one Metadata per PDU.
+		metaRoute, err := filters.GetMetaRoute(metric.Redfish, job.Manufacturer)
 		if err != nil {
-			return 0, fmt.Errorf("login to %s: %w", job.IP, err)
+			return 0, fmt.Errorf("get meta route for %q: %w", job.Manufacturer, err)
 		}
 
-		defer func() {
-			err := client.Close(ctx)
-			if err != nil {
-				logger.Warn("failed to close redfish session", "ip", job.IP, log.KeyError, err)
+		metaURLs, err := resolvePattern(ctx, client, logger, metaRoute, collectionCache)
+		if err != nil {
+			return 0, fmt.Errorf("resolve metadata pattern for %s: %w", job.IP, err)
+		}
+
+		metas := make(map[string]metric.Metadata, len(metaURLs))
+		for _, u := range metaURLs {
+			var raw json.RawMessage
+			if err := client.Get(ctx, u, &raw); err != nil {
+				logger.Warn("skipping metadata URL", "url", u, log.KeyError, err)
+				continue
 			}
-		}()
 
-		metadatas, err := fetchMetadata(ctx, client, logger, metadataPattern)
-		if err != nil {
-			return 0, fmt.Errorf("fetch metadata for %s: %w", job.IP, err)
+			meta, err := metric.NewMeta(raw, job.IP, metric.Redfish)
+			if err != nil {
+				logger.Warn("skipping metadata URL", "url", u, log.KeyError, err)
+				continue
+			}
+
+			metas[u] = meta
 		}
 
-		routes := make(map[string][]byte)
-		for _, pattern := range urlPatterns {
-			urls, err := resolveWildcard(ctx, client, logger, pattern)
+		if len(metas) == 0 {
+			return 0, fmt.Errorf("no metadata fetched for %s", job.IP)
+		}
+
+		// Step 2: get the route patterns and rules for this manufacturer.
+		routes, err := filters.GetRoutes(metric.Redfish, job.Manufacturer)
+		if err != nil {
+			return 0, fmt.Errorf("get routes for %q: %w", job.Manufacturer, err)
+		}
+
+		allRules, err := filters.GetRules(metric.Redfish, job.Manufacturer)
+		if err != nil {
+			return 0, fmt.Errorf("get rules for %q: %w", job.Manufacturer, err)
+		}
+
+		now := time.Now().UTC()
+		scraped := 0
+
+		// Step 3: for each route pattern, expand wildcards, fetch raw JSON, apply rules.
+		for _, pattern := range routes {
+			urls, err := resolvePattern(ctx, client, logger, pattern, collectionCache)
 			if err != nil {
-				return 0, fmt.Errorf("resolve pattern %q: %w", pattern, err)
+				logger.Warn("skipping pattern", "pattern", pattern, log.KeyError, err)
+				continue
 			}
 
 			for _, u := range urls {
 				var raw json.RawMessage
-				err = client.Get(ctx, u, &raw)
-				if err != nil {
+				if err := client.Get(ctx, u, &raw); err != nil {
 					logger.Warn("skipping URL", "url", u, log.KeyError, err)
 					continue
 				}
-				routes[u] = raw
+
+				// Walk up the URL path to find the PDU metadata for this URL.
+				meta := findMeta(u, metas)
+				if meta == nil {
+					logger.Warn("no metadata found for URL, metric will have no device labels", "url", u)
+				}
+
+				for _, rule := range allRules[pattern] {
+					// Pass the actual resolved URL as route — rule.Apply writes it
+					// into the route label, overwriting the pattern stored in the config.
+					m, err := rule.Apply(raw, u, &now, meta)
+					if err != nil {
+						logger.Warn("rule apply failed", "url", u, "rule", rule.Key, log.KeyError, err)
+						continue
+					}
+
+					if err := cache.Create(m); err != nil {
+						// Already present from a previous scrape cycle — update value only.
+						if err2 := cache.Update(m.ID(), m.Read().Value, now); err2 != nil {
+							logger.Warn("cache write failed", "id", m.ID(), log.KeyError, err2)
+						}
+					}
+
+					scraped++
+				}
 			}
 		}
 
-		result := ScrapeResult{
-			DeviceIP: job.IP,
-			Metadata: metadatas,
-			Routes:   routes,
-		}
-
-		logger.Info("scrape complete", "ip", job.IP, "metadata_count", len(result.Metadata), "route_count", len(result.Routes))
-
-		// TODO: pass result to NewRedfish for metric construction
+		logger.Info("scrape complete",
+			"ip", job.IP,
+			"manufacturer", job.Manufacturer,
+			"metrics", scraped,
+		)
 
 		return http.StatusOK, nil
 	}
 }
 
-// fetches PDU root documents and decodes them into typed structs.
-func fetchMetadata(ctx context.Context, client Client, logger log.MinInterface, metadataPattern string) (map[string]model.Metadata, error) {
-	urls, err := resolveWildcard(ctx, client, logger, metadataPattern)
-	if err != nil {
-		return nil, fmt.Errorf("resolve metadata pattern %q: %w", metadataPattern, err)
-	}
-
-	metadatas := make(map[string]model.Metadata)
-	for _, u := range urls {
-		var m model.Metadata
-		if err := client.Get(ctx, u, &m); err != nil {
-			logger.Warn("skipping metadata URL", "url", u, log.KeyError, err)
-			continue
-		}
-		metadatas[u] = m
-	}
-
-	return metadatas, nil
-
-}
-
-// resolveWildcard expands a single "#" wildcard in a URL pattern into concrete URLs.
-func resolveWildcard(ctx context.Context, client Client, logger log.MinInterface, pattern string) ([]string, error) {
+// resolvePattern expands a URL pattern containing # wildcards into a list of
+// concrete URLs. For each #, it fetches the collection at the prefix and
+// replaces # with each member's ID.
+//
+// Example: /redfish/v1/PowerEquipment/RackPDUs/#/Metrics
+//
+//	fetches /redfish/v1/PowerEquipment/RackPDUs → members [/RackPDUs/1, /RackPDUs/2]
+//	returns [/RackPDUs/1/Metrics, /RackPDUs/2/Metrics]
+func resolvePattern(ctx context.Context, client Client, logger log.MinInterface, pattern string, collectionCache map[string]map[string]any) ([]string, error) {
 	idx := strings.Index(pattern, "/#")
 	if idx == -1 {
 		return []string{pattern}, nil
@@ -119,39 +154,44 @@ func resolveWildcard(ctx context.Context, client Client, logger log.MinInterface
 	prefix := pattern[:idx]
 	rest := pattern[idx+2:]
 
-	var collection map[string]any
-	err := client.Get(ctx, prefix, &collection)
-	if err != nil {
-		return nil, fmt.Errorf("list collection at %q: %w", prefix, err)
+	collection, ok := collectionCache[prefix]
+	if !ok {
+		if err := client.Get(ctx, prefix, &collection); err != nil {
+			return nil, fmt.Errorf("list collection at %q: %w", prefix, err)
+		}
+		collectionCache[prefix] = collection
 	}
 
 	var result []string
+
 	for _, memberURL := range extractMemberURLs(collection) {
 		memberID := path.Base(memberURL)
 		expanded := prefix + "/" + memberID + rest
 
-		sub, err := resolveWildcard(ctx, client, logger, expanded)
+		sub, err := resolvePattern(ctx, client, logger, expanded, collectionCache)
 		if err != nil {
 			logger.Warn("skipping member", "url", memberURL, log.KeyError, err)
 			continue
 		}
+
 		result = append(result, sub...)
 	}
 
 	return result, nil
 }
 
-// extractMemberURLs returns the list of URLs a Redfish collection links to. A collection
-// stores them in an array of objects that each have an "@odata.id"; the array's
-// key name varies (Members, Outlets, Branch), so we match on that shape.
+// extractMemberURLs scans a collection document for objects that carry an
+// "@odata.id" field. It checks the standard "Members" key first, then scans
+// ALL array fields so vendor-specific keys (e.g. "Branches", "Outlets") are
+// also handled. All matching fields are collected so no URLs are missed.
 func extractMemberURLs(doc map[string]any) []string {
-	var urls []string
-
-	for _, value := range doc {
+	extract := func(value any) []string {
 		items, ok := value.([]any)
 		if !ok {
-			continue
+			return nil
 		}
+
+		var urls []string
 
 		for _, item := range items {
 			obj, ok := item.(map[string]any)
@@ -164,21 +204,39 @@ func extractMemberURLs(doc map[string]any) []string {
 			}
 		}
 
-		if len(urls) > 0 {
-			return urls
-		}
+		return urls
 	}
 
-	return urls
+	if urls := extract(doc["Members"]); len(urls) > 0 {
+		return urls
+	}
+
+	var result []string
+
+	for key, value := range doc {
+		if key == "Members" {
+			continue
+		}
+
+		result = append(result, extract(value)...)
+	}
+
+	return result
 }
 
-type branchMembers struct {
-	Members []odataid `json:"Branch"`
-}
+// findMeta walks up the URL path until it finds a matching entry in metas.
+// For example, /redfish/v1/PowerEquipment/RackPDUs/1/Metrics walks to
+// /redfish/v1/PowerEquipment/RackPDUs/1 which is the PDU's metadata URL.
+func findMeta(routeURL string, metas map[string]metric.Metadata) metric.Metadata {
+	u := routeURL
 
-type odataid struct {
-	Id string `json:"@odata.id"`
-}
-type rackPDUMembers struct {
-	Members []odataid `json:"Members"`
+	for u != "." && u != "/" {
+		if m, ok := metas[u]; ok {
+			return m
+		}
+
+		u = path.Dir(u)
+	}
+
+	return nil
 }

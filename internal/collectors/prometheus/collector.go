@@ -146,16 +146,6 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), collectorTimeout)
 	defer cancel()
 
-	if err := c.redfishClient.Login(ctx); err != nil {
-		c.logger.Error("failed to log in to PDU", log.KeyError, err, "pdu_id", c.pduID)
-		return
-	}
-	defer func() {
-		if err := c.redfishClient.Close(ctx); err != nil {
-			c.logger.Warn("failed to close redfish session", "pdu_id", c.pduID, log.KeyError, err)
-		}
-	}()
-
 	var pduMetrics pduMetricsDocument
 	if err := c.redfishClient.Get(ctx, rackPDUsBasePath+c.pduID+"/Metrics", &pduMetrics); err != nil {
 		c.logger.Error("failed to fetch PDU metrics", log.KeyError, err, "pdu_id", c.pduID)

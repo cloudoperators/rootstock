@@ -38,65 +38,37 @@ func newTestClient(t *testing.T, serverURL string) redfish.Client {
 	return redfish.NewClient(base, log.NewMockLogger(), "testuser", "testpass", 5*time.Second)
 }
 
-func loginHandler(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("X-Auth-Token", "test-token")
-	w.Header().Set("Location", "/redfish/v1/SessionService/Sessions/1")
-	w.WriteHeader(http.StatusCreated)
-}
-
 func TestNewClient(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name    string
-		baseURL string
-	}{
-		{name: "valid url", baseURL: "https://pdu.example.com"},
-	}
+	base, err := url.Parse("https://pdu.example.com")
+	require.NoError(t, err)
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			base, err := url.Parse(tc.baseURL)
-			require.NoError(t, err)
-
-			client := redfish.NewClient(base, log.NewMockLogger(), "user", "pass", 10*time.Second)
-			assert.NotNil(t, client)
-		})
-	}
+	client := redfish.NewClient(base, log.NewMockLogger(), "user", "pass", 10*time.Second)
+	assert.NotNil(t, client)
 }
 
-func TestLogin(t *testing.T) {
+func TestGet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name             string
-		responseToken    string
-		responseLocation string
-		responseStatus   int
-		wantErr          bool
+		name           string
+		responseStatus int
+		responseBody   string
+		wantErr        bool
+		checkAuth      bool
 	}{
 		{
-			name:             "success",
-			responseToken:    "test-token-123",
-			responseLocation: "/redfish/v1/SessionService/Sessions/1",
-			responseStatus:   http.StatusCreated,
-			wantErr:          false,
+			name:           "decodes JSON response and sends basic auth",
+			responseStatus: http.StatusOK,
+			responseBody:   `{"Name":"PDU-1"}`,
+			checkAuth:      true,
 		},
 		{
-			name:             "missing token",
-			responseToken:    "",
-			responseLocation: "/redfish/v1/SessionService/Sessions/1",
-			responseStatus:   http.StatusCreated,
-			wantErr:          true,
-		},
-		{
-			name:             "missing location",
-			responseToken:    "test-token-123",
-			responseLocation: "",
-			responseStatus:   http.StatusCreated,
-			wantErr:          true,
+			name:           "returns error on non-200",
+			responseStatus: http.StatusUnauthorized,
+			responseBody:   ``,
+			wantErr:        true,
 		},
 	}
 
@@ -104,77 +76,33 @@ func TestLogin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
+			var gotUser, gotPass string
+
 			server := setupTestServer(t, map[string]http.HandlerFunc{
-				"/redfish/v1/SessionService/Sessions": func(w http.ResponseWriter, r *http.Request) {
-					if tc.responseToken != "" {
-						w.Header().Set("X-Auth-Token", tc.responseToken)
-					}
-					if tc.responseLocation != "" {
-						w.Header().Set("Location", tc.responseLocation)
-					}
+				"/redfish/v1/test": func(w http.ResponseWriter, r *http.Request) {
+					gotUser, gotPass, _ = r.BasicAuth()
 					w.WriteHeader(tc.responseStatus)
+					_, _ = w.Write([]byte(tc.responseBody))
 				},
 			})
 			defer server.Close()
 
 			client := newTestClient(t, server.URL)
-			err := client.Login(context.Background())
+			var result map[string]any
+			err := client.Get(context.Background(), "/redfish/v1/test", &result)
 
 			if tc.wantErr {
 				assert.Error(t, err)
 				return
 			}
-			assert.NoError(t, err)
-		})
-	}
-}
 
-func TestClose(t *testing.T) {
-	t.Parallel()
+			require.NoError(t, err)
+			assert.Equal(t, "PDU-1", result["Name"])
 
-	tests := []struct {
-		name        string
-		loginFirst  bool
-		wantDeleted bool
-	}{
-		{
-			name:        "closes session after login",
-			loginFirst:  true,
-			wantDeleted: true,
-		},
-		{
-			name:        "no-op without session",
-			loginFirst:  false,
-			wantDeleted: false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			deleteCalled := false
-
-			server := setupTestServer(t, map[string]http.HandlerFunc{
-				"/redfish/v1/SessionService/Sessions": loginHandler,
-				"/redfish/v1/SessionService/Sessions/1": func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodDelete {
-						deleteCalled = true
-					}
-					w.WriteHeader(http.StatusOK)
-				},
-			})
-			defer server.Close()
-
-			client := newTestClient(t, server.URL)
-			ctx := context.Background()
-
-			if tc.loginFirst {
-				require.NoError(t, client.Login(ctx))
+			if tc.checkAuth {
+				assert.Equal(t, "testuser", gotUser)
+				assert.Equal(t, "testpass", gotPass)
 			}
-
-			require.NoError(t, client.Close(ctx))
-			assert.Equal(t, tc.wantDeleted, deleteCalled)
 		})
 	}
 }
