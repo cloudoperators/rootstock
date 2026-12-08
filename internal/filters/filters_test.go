@@ -58,6 +58,20 @@ func TestUpdate(t *testing.T) {
 			filterContent: []string{filterContentUnknownProtocol},
 			wantErr:       "unknown protocol",
 		},
+		{
+			name: "returns error on invalid rule",
+			filterContent: []string{`filters:
+  redfish:
+    Panduit:
+      metadata: /redfish/v1/PowerEquipment/RackPDUs/#
+      rules:
+        /redfish/v1/PowerEquipment/RackPDUs/#/Metrics:
+          - key: power_watts
+            value: .PowerWatts.Reading
+            type: nope
+`},
+			wantErr: `unknown metric type "nope"`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -273,7 +287,21 @@ func TestGetRule(t *testing.T) {
 func TestBuildFilterFile(t *testing.T) {
 	t.Parallel()
 
-	const route = "/redfish/v1/PowerEquipment/RackPDUs/#/Metrics"
+	const (
+		route     = "/redfish/v1/PowerEquipment/RackPDUs/#/Metrics"
+		metaRoute = "/redfish/v1/PowerEquipment/RackPDUs/#"
+	)
+
+	// rule returns a valid gauge rule for key with the given labels.
+	rule := func(key string, labels map[string]string) Rule {
+		return Rule{Key: key, Value: ".PowerWatts.Reading", Type: "gauge", Labels: labels}
+	}
+	ids := map[string]string{"id": ".Id"}
+
+	// redfish wraps the given manufacturer definition into a redfish filter file.
+	redfish := func(mf manufactorerFilters[rulesRaw]) filterFile[rulesRaw] {
+		return filterFile[rulesRaw]{Filters: filters[rulesRaw]{metric.Redfish: {"Panduit": mf}}}
+	}
 
 	tests := []struct {
 		name    string
@@ -282,59 +310,88 @@ func TestBuildFilterFile(t *testing.T) {
 	}{
 		{
 			name: "unique (key, labels) within a route passes",
-			raw: filterFile[rulesRaw]{Filters: filters[rulesRaw]{metric.Redfish: {
-				"Panduit": {
-					Rules: map[string][]Rule{route: {
-						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
-						{Key: "energy_kwh", Labels: map[string]string{"id": ".Id"}},
-					}},
-				},
-			}}},
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				rule("power_watts", ids),
+				rule("energy_kwh", ids),
+			}}}),
 		},
 		{
 			name: "same key with different labels within a route passes",
-			raw: filterFile[rulesRaw]{Filters: filters[rulesRaw]{metric.Redfish: {
-				"Panduit": {
-					Rules: map[string][]Rule{route: {
-						{Key: "power_watts", Labels: map[string]string{"line": "L1"}},
-						{Key: "power_watts", Labels: map[string]string{"line": "L2"}},
-					}},
-				},
-			}}},
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				rule("power_watts", map[string]string{"line": "L1"}),
+				rule("power_watts", map[string]string{"line": "L2"}),
+			}}}),
 		},
 		{
 			name: "same (key, labels) across different routes passes",
-			raw: filterFile[rulesRaw]{Filters: filters[rulesRaw]{metric.Redfish: {
-				"Panduit": {
-					Rules: map[string][]Rule{
-						route:        {{Key: "power_watts", Labels: map[string]string{"id": ".Id"}}},
-						route + "/2": {{Key: "power_watts", Labels: map[string]string{"id": ".Id"}}},
-					},
-				},
-			}}},
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{
+				route:        {rule("power_watts", ids)},
+				route + "/2": {rule("power_watts", ids)},
+			}}),
+		},
+		{
+			name: "counter type passes",
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				{Key: "energy_kwh", Value: ".EnergykWh.Reading", Type: "counter"},
+			}}}),
+		},
+		{
+			name: "manufacturer without rules passes",
+			raw:  redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute}),
 		},
 		{
 			name: "duplicate (key, labels) within a route fails",
-			raw: filterFile[rulesRaw]{Filters: filters[rulesRaw]{metric.Redfish: {
-				"Panduit": {
-					Rules: map[string][]Rule{route: {
-						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
-						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
-					}},
-				},
-			}}},
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				rule("power_watts", ids),
+				rule("power_watts", ids),
+			}}}),
 			wantErr: "duplicate rule",
 		},
 		{
 			name: "unknown protocol fails",
 			raw: filterFile[rulesRaw]{Filters: filters[rulesRaw]{"bogus": {
-				"Panduit": {
-					Rules: map[string][]Rule{route: {
-						{Key: "power_watts", Labels: map[string]string{"id": ".Id"}},
-					}},
-				},
+				"Panduit": {Metadata: metaRoute, Rules: rulesRaw{route: {rule("power_watts", ids)}}},
 			}}},
 			wantErr: "unknown protocol",
+		},
+		{
+			name: "manufacturer without metadata route passes",
+			raw:  redfish(manufactorerFilters[rulesRaw]{Rules: rulesRaw{route: {rule("power_watts", ids)}}}),
+		},
+		{
+			name: "unknown metric type fails",
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				{Key: "power_watts", Value: ".PowerWatts.Reading", Type: "nope"},
+			}}}),
+			wantErr: `rule "power_watts": unknown metric type "nope"`,
+		},
+		{
+			name: "missing metric type fails",
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				{Key: "power_watts", Value: ".PowerWatts.Reading"},
+			}}}),
+			wantErr: `unknown metric type ""`,
+		},
+		{
+			name: "empty key fails",
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				{Value: ".PowerWatts.Reading", Type: "gauge"},
+			}}}),
+			wantErr: "key must not be empty",
+		},
+		{
+			name: "empty value fails",
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				{Key: "power_watts", Type: "gauge"},
+			}}}),
+			wantErr: `value of rule "power_watts" must not be empty`,
+		},
+		{
+			name: "invalid rule error names its origin",
+			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				{Key: "power_watts", Type: "gauge"},
+			}}}),
+			wantErr: `invalid rule within protocol "redfish" manufacturer "Panduit" route "` + route + `"`,
 		},
 	}
 
