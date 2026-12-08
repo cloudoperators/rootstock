@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/pkg/log"
 )
 
@@ -207,8 +208,8 @@ func TestUpdateState(t *testing.T) {
 func TestScrape(t *testing.T) {
 	tests := []struct {
 		name           string
-		protocol       string
-		scrapers       map[string]func(ctx context.Context, job ScrapeJob) (int, error)
+		protocol       metric.Protocol
+		scrapers       map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error)
 		preFillScrapes int // pre-set activeScrapes to simulate being at capacity
 		wantShed       bool
 		wantErr        bool
@@ -217,16 +218,16 @@ func TestScrape(t *testing.T) {
 		{
 			name:     "success sends result with status code",
 			protocol: "redfish",
-			scrapers: map[string]func(ctx context.Context, job ScrapeJob) (int, error){
-				"redfish": func(_ context.Context, _ ScrapeJob) (int, error) { return 200, nil },
+			scrapers: map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error){
+				metric.Redfish: func(_ context.Context, _ *ScrapeJob) (int, error) { return 200, nil },
 			},
 			wantStatusCode: 200,
 		},
 		{
 			name:     "scraper error sends result with error",
-			protocol: "redfish",
-			scrapers: map[string]func(ctx context.Context, job ScrapeJob) (int, error){
-				"redfish": func(_ context.Context, _ ScrapeJob) (int, error) {
+			protocol: metric.Redfish,
+			scrapers: map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error){
+				metric.Redfish: func(_ context.Context, _ *ScrapeJob) (int, error) {
 					return 0, errors.New("connection refused")
 				},
 			},
@@ -234,16 +235,16 @@ func TestScrape(t *testing.T) {
 		},
 		{
 			name:     "unknown protocol sends error result",
-			protocol: "snmp",
-			scrapers: map[string]func(ctx context.Context, job ScrapeJob) (int, error){},
+			protocol: metric.SNMP,
+			scrapers: map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error){},
 			wantErr:  true,
 		},
 		{
 			name:           "at capacity sheds job without counting as failure",
-			protocol:       "redfish",
+			protocol:       metric.Redfish,
 			preFillScrapes: 2, // workerCount = 2, already at capacity
-			scrapers: map[string]func(ctx context.Context, job ScrapeJob) (int, error){
-				"redfish": func(_ context.Context, _ ScrapeJob) (int, error) { return 200, nil },
+			scrapers: map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error){
+				metric.Redfish: func(_ context.Context, _ *ScrapeJob) (int, error) { return 200, nil },
 			},
 			wantShed: true,
 		},
@@ -290,8 +291,8 @@ func TestScrape(t *testing.T) {
 func TestDispatcher(t *testing.T) {
 	t.Run("ready device gets dispatched and scraped", func(t *testing.T) {
 		m := newTestManager("10.0.0.1")
-		m.scrapers = map[string]func(ctx context.Context, job ScrapeJob) (int, error){
-			"redfish": func(_ context.Context, _ ScrapeJob) (int, error) { return 200, nil },
+		m.scrapers = map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error){
+			metric.Redfish: func(_ context.Context, _ *ScrapeJob) (int, error) { return 200, nil },
 		}
 
 		ctx, cancel := context.WithCancel(t.Context())
