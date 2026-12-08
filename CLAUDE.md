@@ -90,8 +90,8 @@ Each scrape creates a fresh Redfish client and collector. The collector calls
 main.go                              entrypoint; sets build-time version vars
 cmd/                                 Cobra CLI wiring
   new.go                             root command, viper config, logger setup
-  run.go                             `run` subcommand; watches redfish_pdus.yaml; owns server lifecycle
-  mountfile.go                       live-reloading file watcher (fsnotify) used for credentials
+  run.go                             `run` subcommand; watches redfish_pdus.yaml + filters.yaml; owns server lifecycle
+  mountfile.go                       live-reloading file watcher (fsnotify) used for credentials and filters
   utils.go                           CLI parameter helper (flag/env/config binding via viper)
 internal/
   communication/rest/server.go       chi HTTP server; /probe, /metrics, /healthz, /ready
@@ -116,6 +116,12 @@ Config is read from `.rootstock.yaml` (viper) **and** a separate
 `redfish_pdus.yaml` changes at runtime, the server is torn down and restarted
 with the new credentials map — no restart of the binary is needed. Config
 precedence (lowest to highest): defaults → config file → env vars → CLI flags.
+
+`filters.yaml` in the same config folder holds the metric filter definition
+(routes and rules per protocol and manufacturer, see `internal/filters`). It is
+watched the same way and reloaded via `filters.Update` on change. A missing file
+only logs a warning; an invalid file at startup is fatal. The Helm chart renders
+it from the `filters` value into the `<release>-filters` ConfigMap.
 
 ### Credentials format (`redfish_pdus.yaml`)
 
