@@ -22,7 +22,7 @@ var (
 // first use. It is safe for concurrent use.
 func GetCache() Cache {
 	instanceOnce.Do(func() {
-		instance = newCache()
+		instance = &cache{data: make(map[ID]Metric)}
 	})
 
 	return instance
@@ -32,11 +32,6 @@ func GetCache() Cache {
 // singleton. It is meant for short-lived, isolated collections of metrics, such
 // as the result of a single on-demand probe.
 func NewCache() Cache {
-	return newCache()
-}
-
-// newCache creates an empty cache.
-func newCache() *cache {
 	return &cache{data: make(map[ID]Metric)}
 }
 
