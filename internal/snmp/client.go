@@ -5,7 +5,6 @@ package snmp
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -28,13 +27,9 @@ type Client interface {
 
 func NewClient(baseURL *url.URL, logger log.MinInterface) Client {
 	return &clientImpl{
-		baseURL: baseURL,
-		httpClient: &http.Client{
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			},
-		},
-		logger: logger,
+		baseURL:    baseURL,
+		httpClient: &http.Client{},
+		logger:     logger,
 	}
 }
 
