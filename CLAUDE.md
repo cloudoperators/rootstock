@@ -7,10 +7,10 @@ code in this repository.
 
 **rootstock** is a Go-based Prometheus exporter that collects energy and power
 metrics from datacenter PDUs (Power Distribution Units) via the
-[Redfish](https://redfish.dmtf.org/) protocol. It exposes a multi-target probe
-HTTP endpoint so Prometheus can scrape individual PDUs on demand. It deploys as
-a Kubernetes workload and integrates with the
-[Greenhouse](https://github.com/cloudoperators/greenhouse) plugin ecosystem.
+[Redfish](https://redfish.dmtf.org/) protocol. Individual PDUs can be scraped on
+demand via the `/probe` endpoint. It deploys as a Kubernetes workload and
+integrates with the [Greenhouse](https://github.com/cloudoperators/greenhouse)
+plugin ecosystem.
 
 ## Commands
 
@@ -25,7 +25,7 @@ make test-integration   # starts Redfish mockup container, runs integration test
 make test-changelog     # run changelog generation test suite
 
 # Run a single integration test (requires the Redfish mockup server)
-go test -tags=integration ./internal/redfish/... -run '^TestLogin$' -v
+go test -tags=integration ./internal/redfish/... -run '^TestGetRackPDUsIntegration$' -v
 
 # Lint (use the golangci-lint version selected in .github/workflows/ci.yaml)
 make lint               # lint-go + lint-md + lint-shell + lint-helm, then go mod tidy
@@ -44,7 +44,7 @@ go run main.go run --config ./tmp/.rootstock.yaml --config-folder ./tmp
 
 # Local Kubernetes via kind (requires docker, kind, kubectl, helm)
 make kind-up            # create cluster, load image, deploy mockup + Helm chart
-make kind-validate      # probe the running pod
+make kind-validate      # check /healthz, /ready and /metrics of the running pod
 make kind-delete        # tear down the cluster
 
 # Prometheus local dev
@@ -68,21 +68,36 @@ Always use these commands:
 
 ## Architecture
 
-### Request flow
+### Scrape flow
 
-Rootstock exposes a **multi-target probe pattern** — Prometheus scrapes
-`/probe?target=<pdu-url>&labels=<pdu-id>` rather than `/metrics` directly. For
-each probe request, the server:
+Scraping is decoupled from serving. The `manager` periodically dispatches a
+`manager.ScrapeJob` per device to the scraper registered for the device's
+protocol. For Redfish this is `redfish.New(logger, timeout)`, which returns a
+`redfish.Scraper`. Its `Scrape(ctx, job)`:
 
-1. Looks up PDU credentials from the in-memory credentials map
-2. Creates a per-request `redfish.Client` pointing at the target URL
-3. Creates a per-request `prometheus.Collector` backed by that client
-4. Registers the collector in a temporary `prometheus.Registry`
-5. Serves the Prometheus text format back to the caller
+1. Builds a per-call scraper bound to the device (IP, credentials, response
+   cache); the HTTP client is shared across scrapes
+2. Fetches the per-PDU metadata via the manufacturer's metadata route
+3. Expands every configured route pattern (`#` wildcards) into concrete URLs
+4. Applies the filter rules to each response and upserts the resulting metrics
+   into the metric cache singleton
 
-Each scrape creates a fresh Redfish client and collector. The collector calls
-`GetPERackPDUMetrics` and `GetPERackPDU` directly, without calling `Login` or
-`Close`.
+The manager is not yet wired into the `run` command.
+
+### Probe flow
+
+`GET /probe?target=<host[:port]>&labels=<pdu-id>&manufacturer=<name>` runs the
+same Redfish scrape synchronously for a single target:
+
+1. Validates the query parameters; `target` is a bare `host[:port]` or an
+   `https://host[:port]` URL (Redfish is always scraped over HTTPS)
+2. Looks up the PDU credentials for `labels` from the in-memory credentials map
+3. Runs `redfish.New(logger, timeout, redfish.WithCache(c)).Scrape(...)` into a
+   request-local `metric.NewCache()`, so the process-wide cache is not touched
+4. Renders that cache in the Prometheus text format
+
+Unknown PDU IDs and invalid parameters return `400`; failed scrapes return
+`502`. The REST server also serves `/metrics`, `/healthz` and `/ready`.
 
 ### Package layout
 
@@ -94,12 +109,15 @@ cmd/                                 Cobra CLI wiring
   mountfile.go                       live-reloading file watcher (fsnotify) used for credentials
   utils.go                           CLI parameter helper (flag/env/config binding via viper)
 internal/
-  communication/rest/server.go       chi HTTP server; /probe, /metrics, /healthz, /ready
-  collectors/prometheus/collector.go prometheus.Collector implementation; calls redfish.Client
+  communication/rest/server.go       chi HTTP server; /metrics, /healthz, /ready, /probe
+  communication/rest/probe.go        /probe handler; per-request scrape into an isolated metric cache
+  collectors/prometheus/collector.go reference only (//go:build ignore); old probe collector
   collectors/cache/                  generic thread-safe in-memory cache (used for future caching)
-  redfish/client.go                  raw Redfish HTTP client (session auth, TLS, JSON decode)
-  redfish/collector.go               (stub) planned wiring of client → metrics
-  redfish/definition.go              (stub) planned metric name/label declarations
+  filters/                           per-protocol/manufacturer routes and metric rules
+  manager/                           schedules device scrapes and dispatches ScrapeJobs
+  metric/                            metric model, metadata and the metric cache singleton
+  redfish/new.go                     Scraper interface, New constructor and WithCache option
+  redfish/scraper.go                 Scrape implementation; basic-auth HTTP, TLS, response cache
   shutdown/                          graceful shutdown helper
 pkg/
   log/                               structured logger built on zap
@@ -111,11 +129,19 @@ k8s_configuration/
 
 ### Configuration and live reload
 
-Config is read from `.rootstock.yaml` (viper) **and** a separate
-`redfish_pdus.yaml` file watched by `InitFileConfig` (fsnotify). When
-`redfish_pdus.yaml` changes at runtime, the server is torn down and restarted
-with the new credentials map — no restart of the binary is needed. Config
-precedence (lowest to highest): defaults → config file → env vars → CLI flags.
+Config is read from `.rootstock.yaml` (viper) **and** two files in the config
+folder that are watched by `InitFileConfig` (fsnotify):
+
+- `redfish_pdus.yaml` (required) — PDU credentials. On change, the new
+  credentials are handed to the running server via `SetCredentials`; no restart
+  is needed.
+- `filters.yaml` (optional) — routes and metric rules per protocol and
+  manufacturer, loaded via `filters.Update`. If it is missing at startup, a
+  warning is logged and every probe fails until the binary is restarted with the
+  file.
+
+Config precedence (lowest to highest): defaults → config file → env vars → CLI
+flags.
 
 ### Credentials format (`redfish_pdus.yaml`)
 
@@ -128,12 +154,12 @@ pdu2:
   password: other
 ```
 
-The PDU ID key (e.g. `pdu1`) must match the `labels` query parameter on probe
-requests.
+The top-level keys (e.g. `pdu1`) are PDU IDs and must match the `labels` query
+parameter on probe requests.
 
 ### TLS
 
-PDUs ship with self-signed certs; the Redfish client intentionally skips
+PDUs ship with self-signed certs; the Redfish scraper intentionally skips
 certificate verification (`InsecureSkipVerify: true`). This is expected and
 linted with `//nolint:gosec`.
 
