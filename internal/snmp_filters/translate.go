@@ -15,26 +15,26 @@ import (
 const allKey = "all"
 
 var (
-	lock        sync.RWMutex
-	rulesConfig RulesConfig
+	lock     sync.RWMutex
+	rulesCfg rulesConfig
 )
 
 // Rule is the YAML-defined translation layer applied to parsed metrics.
-type RulesConfig struct {
-	Remove RemoveConfig `yaml:"remove"`
-	Rename RenameConfig `yaml:"rename"`
+type rulesConfig struct {
+	Remove removeConfig `yaml:"remove"`
+	Rename renameConfig `yaml:"rename"`
 }
 
-// RemoveConfig lists the metrics and labels to drop.
-type RemoveConfig struct {
+// removeConfig lists the metrics and labels to drop.
+type removeConfig struct {
 	// Metrics are dropped entirely, matched on their pre-rename key.
 	Metrics []string `yaml:"metrics"`
 	// Labels maps a metric key (or the reserved "all") to the labels to drop.
 	Labels map[string][]string `yaml:"labels"`
 }
 
-// RenameConfig maps old names to new names for metric keys and label keys.
-type RenameConfig struct {
+// renameConfig maps old names to new names for metric keys and label keys.
+type renameConfig struct {
 	// Metrics renames metric keys: old -> new.
 	Metrics map[string]string `yaml:"metrics"`
 	// Labels maps a metric key (or the reserved "all") to its label renames (old -> new).
@@ -44,13 +44,13 @@ type RenameConfig struct {
 // Update parses the given translation layer definition and replaces the
 // package-local rule set. It may be called again at runtime to reload the rules.
 func Update(filter []byte) error {
-	var cfg RulesConfig
+	var cfg rulesConfig
 	if err := yaml.Unmarshal(filter, &cfg); err != nil {
 		return err
 	}
 
 	lock.Lock()
-	rulesConfig = cfg
+	rulesCfg = cfg
 	lock.Unlock()
 
 	return nil
@@ -61,7 +61,7 @@ func Apply(metrics []metric.Metric) []metric.Metric {
 	lock.RLock()
 	defer lock.RUnlock()
 
-	removeMetrics := sliceToSet(rulesConfig.Remove.Metrics)
+	removeMetrics := sliceToSet(rulesCfg.Remove.Metrics)
 
 	result := make([]metric.Metric, 0, len(metrics))
 
@@ -72,9 +72,9 @@ func Apply(metrics []metric.Metric) []metric.Metric {
 		}
 
 		// All rules match on the original key, so the key is renamed last.
-		rulesConfig.removeLabels(&rm)
-		rulesConfig.renameLabels(&rm)
-		rulesConfig.renameKey(&rm)
+		rulesCfg.removeLabels(&rm)
+		rulesCfg.renameLabels(&rm)
+		rulesCfg.renameKey(&rm)
 
 		result = append(result, metric.New(
 			rm.Key,
@@ -91,7 +91,7 @@ func Apply(metrics []metric.Metric) []metric.Metric {
 }
 
 // removeLabels drops the labels configured globally (under allKey) and for the metric's key.
-func (r *RulesConfig) removeLabels(rm *metric.ReadMetric) {
+func (r *rulesConfig) removeLabels(rm *metric.ReadMetric) {
 	for _, name := range r.Remove.Labels[allKey] {
 		delete(rm.Labels, name)
 	}
@@ -102,14 +102,14 @@ func (r *RulesConfig) removeLabels(rm *metric.ReadMetric) {
 }
 
 // renameKey renames metric key
-func (r *RulesConfig) renameKey(rm *metric.ReadMetric) {
+func (r *rulesConfig) renameKey(rm *metric.ReadMetric) {
 	if newKey, ok := r.Rename.Metrics[rm.Key]; ok {
 		rm.Key = newKey
 	}
 }
 
 // renameLabels renames label keys configured globally (under allKey) and for the metric's key.
-func (r *RulesConfig) renameLabels(rm *metric.ReadMetric) {
+func (r *rulesConfig) renameLabels(rm *metric.ReadMetric) {
 	applyLabelRenames(rm.Labels, r.Rename.Labels[allKey])
 	applyLabelRenames(rm.Labels, r.Rename.Labels[rm.Key])
 }

@@ -30,13 +30,13 @@ func TestTranslate(t *testing.T) {
 	tests := []struct {
 		name    string
 		metrics []metric.Metric
-		cfg     RulesConfig
+		cfg     rulesConfig
 		want    []wantMetric
 	}{
 		{
 			name:    "empty input yields empty output",
 			metrics: nil,
-			cfg:     RulesConfig{},
+			cfg:     rulesConfig{},
 			want:    []wantMetric{},
 		},
 		{
@@ -44,7 +44,7 @@ func TestTranslate(t *testing.T) {
 			metrics: []metric.Metric{
 				newMetric("sysName", map[string]string{"sysName": "host-1"}, 1),
 			},
-			cfg: RulesConfig{},
+			cfg: rulesConfig{},
 			want: []wantMetric{
 				{Key: "sysName", Labels: map[string]string{"sysName": "host-1"}, Value: 1},
 			},
@@ -56,8 +56,8 @@ func TestTranslate(t *testing.T) {
 				newMetric("drop_me", map[string]string{}, 2),
 				newMetric("drop_me_too", map[string]string{}, 3),
 			},
-			cfg: RulesConfig{
-				Remove: RemoveConfig{Metrics: []string{"drop_me", "drop_me_too"}},
+			cfg: rulesConfig{
+				Remove: removeConfig{Metrics: []string{"drop_me", "drop_me_too"}},
 			},
 			want: []wantMetric{
 				{Key: "keep_me", Labels: map[string]string{}, Value: 1},
@@ -69,8 +69,8 @@ func TestTranslate(t *testing.T) {
 				newMetric("metric_a", map[string]string{"drop": "x", "keep": "y"}, 1),
 				newMetric("metric_b", map[string]string{"drop": "z"}, 2),
 			},
-			cfg: RulesConfig{
-				Remove: RemoveConfig{Labels: map[string][]string{"metric_a": {"drop"}}},
+			cfg: rulesConfig{
+				Remove: removeConfig{Labels: map[string][]string{"metric_a": {"drop"}}},
 			},
 			want: []wantMetric{
 				{Key: "metric_a", Labels: map[string]string{"keep": "y"}, Value: 1},
@@ -83,8 +83,8 @@ func TestTranslate(t *testing.T) {
 				newMetric("metric_a", map[string]string{"gone": "1", "stay": "a"}, 1),
 				newMetric("metric_b", map[string]string{"gone": "2", "stay": "b"}, 2),
 			},
-			cfg: RulesConfig{
-				Remove: RemoveConfig{Labels: map[string][]string{allKey: {"gone"}}},
+			cfg: rulesConfig{
+				Remove: removeConfig{Labels: map[string][]string{allKey: {"gone"}}},
 			},
 			want: []wantMetric{
 				{Key: "metric_a", Labels: map[string]string{"stay": "a"}, Value: 1},
@@ -96,8 +96,8 @@ func TestTranslate(t *testing.T) {
 			metrics: []metric.Metric{
 				newMetric("old_name", map[string]string{}, 7),
 			},
-			cfg: RulesConfig{
-				Rename: RenameConfig{Metrics: map[string]string{"old_name": "new_name"}},
+			cfg: rulesConfig{
+				Rename: renameConfig{Metrics: map[string]string{"old_name": "new_name"}},
 			},
 			want: []wantMetric{
 				{Key: "new_name", Labels: map[string]string{}, Value: 7},
@@ -108,8 +108,8 @@ func TestTranslate(t *testing.T) {
 			metrics: []metric.Metric{
 				newMetric("metric_a", map[string]string{"old": "v"}, 1),
 			},
-			cfg: RulesConfig{
-				Rename: RenameConfig{Labels: map[string]map[string]string{allKey: {"old": "new"}}},
+			cfg: rulesConfig{
+				Rename: renameConfig{Labels: map[string]map[string]string{allKey: {"old": "new"}}},
 			},
 			want: []wantMetric{
 				{Key: "metric_a", Labels: map[string]string{"new": "v"}, Value: 1},
@@ -120,8 +120,8 @@ func TestTranslate(t *testing.T) {
 			metrics: []metric.Metric{
 				newMetric("old_metric", map[string]string{"old_label": "v"}, 1),
 			},
-			cfg: RulesConfig{
-				Rename: RenameConfig{
+			cfg: rulesConfig{
+				Rename: renameConfig{
 					Metrics: map[string]string{"old_metric": "new_metric"},
 					Labels:  map[string]map[string]string{"old_metric": {"old_label": "new_label"}},
 				},
@@ -135,9 +135,9 @@ func TestTranslate(t *testing.T) {
 			metrics: []metric.Metric{
 				newMetric("metric_a", map[string]string{"temp": "1", "rename_me": "2"}, 1),
 			},
-			cfg: RulesConfig{
-				Remove: RemoveConfig{Labels: map[string][]string{"metric_a": {"temp"}}},
-				Rename: RenameConfig{Labels: map[string]map[string]string{"metric_a": {"rename_me": "renamed"}}},
+			cfg: rulesConfig{
+				Remove: removeConfig{Labels: map[string][]string{"metric_a": {"temp"}}},
+				Rename: renameConfig{Labels: map[string]map[string]string{"metric_a": {"rename_me": "renamed"}}},
 			},
 			want: []wantMetric{
 				{Key: "metric_a", Labels: map[string]string{"renamed": "2"}, Value: 1},
@@ -148,8 +148,8 @@ func TestTranslate(t *testing.T) {
 			metrics: []metric.Metric{
 				newMetric("metric_a", map[string]string{"same": "v"}, 1),
 			},
-			cfg: RulesConfig{
-				Rename: RenameConfig{Labels: map[string]map[string]string{allKey: {"same": "same"}}},
+			cfg: rulesConfig{
+				Rename: renameConfig{Labels: map[string]map[string]string{allKey: {"same": "same"}}},
 			},
 			want: []wantMetric{
 				{Key: "metric_a", Labels: map[string]string{"same": "v"}, Value: 1},
