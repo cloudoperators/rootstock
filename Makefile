@@ -165,7 +165,7 @@ automerge-check: ## Check PR eligibility for automerge (GitHub Actions only)
 # All kind lifecycle logic lives in hack/kind/control.sh; the targets below are
 # thin wrappers that pass the Makefile variables to it as environment overrides.
 # One-shot: make kind-up (create cluster, load image, deploy mockup + chart)
-#           make kind-validate (port-forward and probe the running pod)
+#           make kind-validate (port-forward and check the running pod)
 #           make kind-delete (delete the cluster)
 # ---------------------------------------------------------------------------
 
@@ -184,7 +184,7 @@ kind-deploy: docker-build ## Build/load the rootstock image and install/upgrade 
 	@$(KIND_CONTROL) deploy
 
 kind-up: kind-create kind-prepare kind-deploy ## Create kind cluster and deploy everything
-	@echo "$(green) rootstock is deployed. Run 'make kind-validate' to probe it.$(reset)"
+	@echo "$(green) rootstock is deployed. Run 'make kind-validate' to verify it.$(reset)"
 
 kind-%: ## Execute command $* for the kind cluster - commands: [create, delete, prepare, deploy, validate, cleanup]
 	@echo "$(green) executing command: $(KIND_CONTROL) $*$(reset)"

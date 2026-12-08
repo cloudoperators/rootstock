@@ -172,7 +172,7 @@ Commands:
   create          Package + push the chart, apply the PluginDefinition and
                   assert READY=True. With --with-plugin, also load the image,
                   create the Redfish Secret, apply the Plugin and assert it is
-                  Ready, deploy the bundled DMTF Redfish mockup.
+                  Ready.
   delete          Remove all resources create added/updated: the Plugin, the
                   PluginDefinition, and the Flux HelmChart cache (in the
                   ${demo_org} namespace on the admin cluster), plus the Redfish
@@ -529,8 +529,7 @@ run_plugin_e2e() {
         die "Plugin rootstock did not become READY within ${READY_TIMEOUT}s"
     fi
 
-    # 4. Skip probe check (no mockup deployment)
-    log_info "Skipping probe check (no Redfish target configured)"
+    # 4. No endpoint checks here: the Plugin is only asserted to be Ready.
     log_info "Plugin deployed successfully"
 }
 

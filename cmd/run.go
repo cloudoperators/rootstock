@@ -7,14 +7,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
 	"github.com/cloudoperators/rootstock/internal/communication/rest"
+	"github.com/cloudoperators/rootstock/internal/filters"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
 	"github.com/cloudoperators/rootstock/pkg/log"
 	v "github.com/cloudoperators/rootstock/pkg/version"
@@ -23,6 +24,8 @@ import (
 const (
 	//nolint:gosec // this is a credential file name, no sensitive information
 	redfishCredFile = "redfish_pdus.yaml"
+	// filtersFile holds the per-protocol/manufacturer routes and metric rules.
+	filtersFile = "filters.yaml"
 )
 
 var (
@@ -63,9 +66,15 @@ func run() *cobra.Command {
 				"scrapeTimeout", sTimeout.String(),
 			)
 
+			server := rest.New(port.Value(), logger, sTimeout)
+
 			shutdown.AddStopFunction(func() { server.Stop(shutdown.GetContext()) })
 
-			registerCredentialsWatchAndRunServer()
+			registerFiltersWatch()
+			registerCredentialsWatch(server)
+
+			logger.Info("starting HTTP server", "port", port.Value())
+			server.ListenAndServe()
 
 			ctx := shutdown.GetContext()
 			<-ctx.Done()
@@ -89,12 +98,9 @@ func run() *cobra.Command {
 	return c
 }
 
-var (
-	serverLock sync.Mutex
-	server     rest.Server
-)
-
-func registerCredentialsWatchAndRunServer() {
+// registerCredentialsWatch watches redfish_pdus.yaml and hands the parsed
+// credentials to server on every change, so no server restart is needed.
+func registerCredentialsWatch(server rest.Server) {
 	file := filepath.Join(configFolder.Value(), redfishCredFile)
 	err := InitFileConfig(
 		file,
@@ -115,7 +121,7 @@ func registerCredentialsWatchAndRunServer() {
 				logger.Warn("credentials file parsed but contains no PDUs — all probe requests will be rejected")
 			}
 
-			dynamicRunServer(logger, newCreds)
+			server.SetCredentials(newCreds)
 
 			return nil
 		},
@@ -123,20 +129,29 @@ func registerCredentialsWatchAndRunServer() {
 	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
 }
 
-func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials) {
-	serverLock.Lock()
-	defer serverLock.Unlock()
+// registerFiltersWatch watches filters.yaml and reloads the filter rules on
+// every change. The file is optional: if it does not exist, a warning is
+// logged and every probe fails until the binary is restarted with the file.
+func registerFiltersWatch() {
+	file := filepath.Join(configFolder.Value(), filtersFile)
 
-	if server != nil {
-		server.Stop(shutdown.GetContext())
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		logger.Warn("filters file not found — no metric rules loaded, probes will fail", "file", file)
+
+		return
 	}
 
-	server = rest.New(
-		port.Value(),
-		l,
-		creds,
-		scrapeTimeoutValue,
+	err := InitFileConfig(
+		file,
+		func(content []byte) error {
+			if err := filters.Update(content); err != nil {
+				return fmt.Errorf("failed to load filters file: %w", err)
+			}
+
+			logger.Info("filters loaded", "file", file)
+
+			return nil
+		},
 	)
-	l.Info("starting HTTP server", "port", port.Value())
-	server.ListenAndServe()
+	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
 }
