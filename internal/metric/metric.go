@@ -96,7 +96,7 @@ func (m *metric) SetValue(timestamp time.Time, value float64) {
 func (m *metric) Read() ReadMetric {
 	l := maps.Clone(m.Labels)
 	if l == nil {
-		l = map[string]string{}
+		l = make(map[string]string)
 	}
 
 	return ReadMetric{
