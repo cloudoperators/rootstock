@@ -3,12 +3,12 @@
 
 # Translation layer applied to the metrics parsed from the snmp_exporter output.
 #
-# Processing order per metric:
+# Processing order per metric (all rules match on the original metric key):
 #   1. if its key is in `remove.metrics`, the whole metric is dropped
 #   2. labels listed under `remove.labels` (global or scoped to the metric key)
 #      are removed
-#   3. the metric key is renamed via `rename.metrics` (if present)
-#   4. labels are renamed via `rename.labels` (global or scoped to the key)
+#   3. labels are renamed via `rename.labels` (global or scoped to the key)
+#   4. the metric key is renamed via `rename.metrics` (if present)
 
 remove:
   # Drop these metrics entirely, by their (pre-rename) key.
@@ -27,19 +27,19 @@ remove:
       - pduName
 
 rename:
-  # Rename metric keys: old -> new. Applied after removals.
+  # Rename metric keys: old -> new. Applied last.
   metrics:
     breaker_circuit_id: pdu_breaker_info
     pdu3PhkWhAgg: pdu_energy_kwh_total
 
   # Rename label keys: old -> new. `all` applies to every metric; a metric key
-  # scopes the rename to that metric. Applied after metric-key renames, so the
-  # scoping key below is the NEW metric key.
+  # scopes the rename to that metric. Applied before metric-key renames, so the
+  # scoping key below is the ORIGINAL metric key.
   labels:
     all:
       pduOutPduNumber: pdu
       pduOutNumber: outlet
-    pdu_breaker_info:
+    breaker_circuit_id:
       pduP2BrCktMonPduNumber: pdu
       pduP2BrCktMonBrCctNumber: breaker
       pduP2BrCktMonBrCctPhases: phases

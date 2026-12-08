@@ -5,28 +5,16 @@ package explore_snmp
 
 import (
 	"fmt"
-	"maps"
 	"os"
-	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"gopkg.in/yaml.v3"
+
+	"github.com/cloudoperators/rootstock/internal/metric"
 )
 
-// allKey is the reserved key under remove.labels / rename.labels whose rules apply to every metric, regardless of its key.
+// allKey is the reserved key under remove.labels / rename.labels whose rules apply
+// to every metric, regardless of its key.
 const allKey = "all"
-
-// metric is a single parsed sample from the snmp_exporter output.
-type metric struct {
-	Key    string
-	Labels map[string]string
-	Value  float64
-	Help   string
-	// Type
-	Timestamp time.Time
-
-	desc *prometheus.Desc
-}
 
 // Rule is the YAML-defined translation layer applied to parsed metrics.
 type Rule struct {
@@ -49,7 +37,8 @@ func NewRule(filter []byte) *Rule {
 type RemoveConfig struct {
 	// Metrics are dropped entirely, matched on their pre-rename key.
 	Metrics []string `yaml:"metrics"`
-	// Labels maps a metric key (or the reserved "all") to the labels to drop.
+	// Labels maps a metric key (or the reserved "all") to the labels to drop,
+	// matched on the pre-rename key.
 	Labels map[string][]string `yaml:"labels"`
 }
 
@@ -57,7 +46,8 @@ type RemoveConfig struct {
 type RenameConfig struct {
 	// Metrics renames metric keys: old -> new.
 	Metrics map[string]string `yaml:"metrics"`
-	// Labels maps a metric key (or the reserved "all") to its label renames (old -> new).
+	// Labels maps a metric key (or the reserved "all") to its label renames
+	// (old -> new), matched on the pre-rename key.
 	Labels map[string]map[string]string `yaml:"labels"`
 }
 
@@ -76,67 +66,54 @@ func LoadTranslateConfig(path string) (Rule, error) {
 	return cfg, nil
 }
 
-// Apply applies the rules to the metrics.
-func (r *Rule) Apply(metrics []metric) []metric {
+// Apply applies the rules to the metrics. The input metrics are not modified;
+// a translated copy of each retained metric is returned.
+func (r *Rule) Apply(metrics []metric.Metric) []metric.Metric {
 	removeMetrics := sliceToSet(r.Remove.Metrics)
 
-	result := make([]metric, 0, len(metrics))
+	result := make([]metric.Metric, 0, len(metrics))
 
 	for _, m := range metrics {
-		if _, drop := removeMetrics[m.Key]; drop {
+		src := m.Read()
+		if _, drop := removeMetrics[src.Key]; drop {
 			continue
 		}
 
-		labels := maps.Clone(m.Labels)
-		if labels == nil {
-			labels = make(map[string]string)
-		}
+		// All rules match on the original key, so the key is renamed last.
+		r.removeLabels(&src)
+		r.renameLabels(&src)
+		r.renameKey(&src)
 
-		removeLabels(labels, r.Remove.Labels, m.Key)
-
-		key := renameKey(m.Key, r.Rename.Metrics)
-
-		renameLabels(labels, r.Rename.Labels, key)
-
-		out := metric{
-			Key:       key,
-			Labels:    labels,
-			Value:     m.Value,
-			Help:      m.Help,
-			Timestamp: m.Timestamp,
-		}
-		out.desc = prometheus.NewDesc(out.Key, out.Help, nil, out.Labels)
-
-		result = append(result, out)
+		result = append(result,
+			metric.New(src.Key, src.Labels, src.Value, src.Type, src.Help, &src.Timestamp, nil),
+		)
 	}
 
 	return result
 }
 
-// removeLabels drops the labels configured globally (under allKey) and for the metric's key.
-func removeLabels(labels map[string]string, cfg map[string][]string, key string) {
-	for _, name := range cfg[allKey] {
-		delete(labels, name)
+// removeLabels drops the labels configured globally (under allKey) and for src's key.
+func (r *Rule) removeLabels(src *metric.ReadMetric) {
+	for _, name := range r.Remove.Labels[allKey] {
+		delete(src.Labels, name)
 	}
 
-	for _, name := range cfg[key] {
-		delete(labels, name)
+	for _, name := range r.Remove.Labels[src.Key] {
+		delete(src.Labels, name)
 	}
 }
 
-// renameKey returns the renamed metric key, or the original when no rename is configured
-func renameKey(key string, renames map[string]string) string {
-	if newKey, ok := renames[key]; ok {
-		return newKey
+// renameKey renames src's key, leaving it unchanged when no rename is configured.
+func (r *Rule) renameKey(src *metric.ReadMetric) {
+	if newKey, ok := r.Rename.Metrics[src.Key]; ok {
+		src.Key = newKey
 	}
-
-	return key
 }
 
-// renameLabels renames label keys configured globally (under allKey) and for the metric's key.
-func renameLabels(labels map[string]string, cfg map[string]map[string]string, key string) {
-	applyLabelRenames(labels, cfg[allKey])
-	applyLabelRenames(labels, cfg[key])
+// renameLabels renames label keys configured globally (under allKey) and for src's key.
+func (r *Rule) renameLabels(src *metric.ReadMetric) {
+	applyLabelRenames(src.Labels, r.Rename.Labels[allKey])
+	applyLabelRenames(src.Labels, r.Rename.Labels[src.Key])
 }
 
 // applyLabelRenames moves each present old label to its new name.
