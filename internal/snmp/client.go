@@ -19,6 +19,7 @@ type clientImpl struct {
 }
 
 type Client interface {
+	// GetMetrics returns metric s from the snmp exporter for a given module
 	GetMetrics(context.Context, string, any) (any, error)
 }
 

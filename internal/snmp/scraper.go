@@ -20,7 +20,7 @@ type Metric struct {
 	// Timestamp time.Time
 }
 
-func NewScraper(ctx context.Context, logger log.MinInterface, out chan<- []Metric,
+func NewScraper(_ context.Context, logger log.MinInterface, out chan<- []Metric,
 ) func(ctx context.Context, job manager.ScrapeJob) (int, error) {
 	return func(ctx context.Context, job manager.ScrapeJob) (int, error) {
 		baseURL, err := url.Parse("https://" + job.IP)
@@ -30,7 +30,7 @@ func NewScraper(ctx context.Context, logger log.MinInterface, out chan<- []Metri
 
 		client := NewClient(baseURL, logger)
 
-		metrics, err := scrapeAll(ctx, client, logger, job)
+		metrics, err := scrapeAll(ctx, client, job)
 		if err != nil {
 			return 0, err
 		}
@@ -44,7 +44,6 @@ func NewScraper(ctx context.Context, logger log.MinInterface, out chan<- []Metri
 func scrapeAll(
 	ctx context.Context,
 	client Client,
-	logger log.MinInterface,
 	job manager.ScrapeJob,
 	// filter Filter,
 ) ([]Metric, error) {
@@ -52,13 +51,13 @@ func scrapeAll(
 	// panduitMetrics
 	_, err := client.GetMetrics(ctx, fmt.Sprintf("/snmp?target=%s&module=panduit", job.IP), result)
 	if err != nil {
-		return nil, fmt.Errorf("could not retireve panduit metrics via snmp", err)
+		return nil, fmt.Errorf("could not retrieve panduit metrics via snmp: %w", err)
 	}
 
 	// pduMetrics
 	_, err = client.GetMetrics(ctx, fmt.Sprintf("/snmp?target=%s&module=pdu", job.IP), result)
 	if err != nil {
-		return nil, fmt.Errorf("could not retireve pdu metrics via snmp", err)
+		return nil, fmt.Errorf("could not retrieve pdu metrics via snmp: %w", err)
 	}
 
 	// translate the data
