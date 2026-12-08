@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -67,10 +66,15 @@ func run() *cobra.Command {
 				"scrapeTimeout", sTimeout.String(),
 			)
 
+			server := rest.New(port.Value(), logger, sTimeout)
+
 			shutdown.AddStopFunction(func() { server.Stop(shutdown.GetContext()) })
 
 			registerFiltersWatch()
-			registerCredentialsWatchAndRunServer()
+			registerCredentialsWatch(server)
+
+			logger.Info("starting HTTP server", "port", port.Value())
+			server.ListenAndServe()
 
 			ctx := shutdown.GetContext()
 			<-ctx.Done()
@@ -94,12 +98,9 @@ func run() *cobra.Command {
 	return c
 }
 
-var (
-	serverLock sync.Mutex
-	server     rest.Server
-)
-
-func registerCredentialsWatchAndRunServer() {
+// registerCredentialsWatch watches redfish_pdus.yaml and hands the parsed
+// credentials to server on every change, so no server restart is needed.
+func registerCredentialsWatch(server rest.Server) {
 	file := filepath.Join(configFolder.Value(), redfishCredFile)
 	err := InitFileConfig(
 		file,
@@ -120,30 +121,12 @@ func registerCredentialsWatchAndRunServer() {
 				logger.Warn("credentials file parsed but contains no PDUs — all probe requests will be rejected")
 			}
 
-			dynamicRunServer(logger, newCreds)
+			server.SetCredentials(newCreds)
 
 			return nil
 		},
 	)
 	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
-}
-
-func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials) {
-	serverLock.Lock()
-	defer serverLock.Unlock()
-
-	if server != nil {
-		server.Stop(shutdown.GetContext())
-	}
-
-	server = rest.New(
-		port.Value(),
-		l,
-		creds,
-		scrapeTimeoutValue,
-	)
-	l.Info("starting HTTP server", "port", port.Value())
-	server.ListenAndServe()
 }
 
 // registerFiltersWatch watches filters.yaml in the config folder and reloads
