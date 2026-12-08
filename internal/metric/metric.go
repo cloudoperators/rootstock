@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+// SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 // SPDX-License-Identifier: Apache-2.0
 
 package metric
@@ -94,9 +94,14 @@ func (m *metric) SetValue(timestamp time.Time, value float64) {
 
 // Read returns a read representation of the metric.
 func (m *metric) Read() ReadMetric {
+	l := maps.Clone(m.Labels)
+	if l == nil {
+		l = make(map[string]string)
+	}
+
 	return ReadMetric{
 		Key:       m.Key,
-		Labels:    m.Labels,
+		Labels:    l,
 		Value:     m.Value,
 		Help:      m.Help,
 		Type:      m.Type,
