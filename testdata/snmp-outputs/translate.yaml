@@ -1,9 +1,6 @@
 # SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
-# SPDX-License-Identifier: Apache-2.0
-
 # Translation layer applied to the metrics parsed from the snmp_exporter output.
 #
 # Processing order per metric (all rules match on the original metric key):
