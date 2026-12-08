@@ -10,9 +10,9 @@ To test the Prometheus collector locally you can run the make command
    username)
 
 The Prometheus collector uses the `prometheus.yaml` config file, which
-configures probing the rootstock service every 30 seconds with 2 targets (PDU
-IDs "1" and "2"). The mock Redfish server returns values stored in the
-`testdata/pdu-mockup/redfish/v1` directory.
+configures scraping the rootstock `/metrics` endpoint every 30 seconds. The mock
+Redfish server returns values stored in the `testdata/pdu-mockup/redfish/v1`
+directory.
 
 ## Available Commands
 
@@ -26,8 +26,7 @@ IDs "1" and "2"). The mock Redfish server returns values stored in the
 ## Accessing Services
 
 - **Rootstock server**: http://localhost:9220
-  - Probe endpoint:
-    http://localhost:9220/probe?target=http://localhost:8000&labels=1
+  - Metrics endpoint: http://localhost:9220/metrics
 - **Prometheus UI**: http://localhost:9090
 - **Redfish mockup**: http://localhost:8000
 

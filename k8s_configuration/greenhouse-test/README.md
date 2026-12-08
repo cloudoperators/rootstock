@@ -91,16 +91,12 @@ kubectl get plugin rootstock -n <org-namespace> -o jsonpath='{.status}' ; echo
 kubectl -n rootstock get pods
 kubectl -n rootstock get pod -l app.kubernetes.io/name=rootstock \
   -o jsonpath='{.items[0].spec.securityContext}' ; echo   # expect UID/GID 65531
-# functional probe:
+# functional check:
 kubectl -n rootstock port-forward svc/rootstock 9220:9220 &
 curl -s http://localhost:9220/healthz
-curl -s "http://localhost:9220/probe?target=<REDFISH_URL>&labels=1" | head
+curl -s http://localhost:9220/ready
+curl -s http://localhost:9220/metrics | head
 ```
-
-A reachable Redfish target is required for /probe. If none exists on this
-cluster, deploy the mockup (hack/kind/redfish-mockup.yaml + its image, imported
-the same way as the rootstock image) or point at a real PDU the pod can route
-to.
 
 ## Fallback: prove the image without Greenhouse (plain helm)
 

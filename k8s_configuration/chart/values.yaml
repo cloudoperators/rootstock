@@ -11,8 +11,7 @@ namespace: ""
 # the Helm release name (.Release.Name) is used.
 releaseName: ""
 
-# Number of rootstock replicas. rootstock is a stateless multi-target probe
-# exporter, so it can be scaled horizontally if needed.
+# Number of rootstock replicas.
 replicaCount: 1
 image:
   # Container image repository for rootstock.
@@ -87,9 +86,8 @@ service:
   # Extra annotations for the Service (e.g. greenhouse.sap/expose: "true").
   annotations: {}
 
-# Prometheus Operator ServiceMonitor. Disabled by default; the Service is still
-# scrapeable directly. rootstock uses a multi-target probe pattern, so a plain
-# ServiceMonitor scraping /metrics only exposes the exporter's own metrics.
+# Prometheus Operator ServiceMonitor scraping rootstock's /metrics endpoint.
+# Disabled by default; the Service is still scrapeable directly.
 serviceMonitor:
   enabled: false
   interval: 30s

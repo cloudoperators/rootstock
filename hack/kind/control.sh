@@ -84,7 +84,7 @@ Commands:
   deploy            Build/load rootstock image and install/upgrade the Helm chart
                     [--values FILE]  Additional Helm values file
                                      (default: ./tmp/local_values.yaml; skipped if missing)
-  validate          Validate the running rootstock deployment via port-forward + probe
+  validate          Validate the running rootstock deployment via port-forward + health/metrics checks
 
 Environment variables (override Makefile defaults):
   KIND_CLUSTER         Cluster name                          (default: rootstock-local)
@@ -180,7 +180,7 @@ cmd_deploy() {
         "${values_args[@]}" \
         --wait --timeout 30s
 
-    log_info "Rootstock deployed — run 'validate' to probe it."
+    log_info "Rootstock deployed — run 'validate' to verify it."
 }
 
 cmd_validate() {

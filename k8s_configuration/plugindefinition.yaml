@@ -16,7 +16,7 @@ spec:
   displayName: rootstock
   description: >-
     Data-center energy/carbon telemetry collector. Scrapes Redfish targets and
-    exposes Prometheus metrics using a multi-target probe pattern.
+    exposes Prometheus metrics via the /probe endpoint.
   helmChart:
     name: rootstock
     repository: oci://ghcr.io/cloudoperators/rootstock/charts

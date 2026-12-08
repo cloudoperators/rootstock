@@ -110,9 +110,8 @@ Runs these phases in order:
    pass/fail signal.
 3. **Full E2E** _(only with `--with-plugin`)_ — pushes the rootstock image and
    the test-connection curl image to the registry as OCI artifacts, creates the
-   Redfish `Secret`, applies a normalized `Plugin`, asserts it becomes `Ready`,
-   deploys the bundled DMTF Redfish mockup (unless `TARGET` is set), then
-   port-forwards and asserts `/healthz` and `/probe` emit real metrics.
+   Redfish `Secret`, applies a normalized `Plugin`, and asserts it becomes
+   `Ready`.
 
 Teardown (workdir + OCI buildx builder) always runs on exit.
 
@@ -140,20 +139,19 @@ port is treated as a plain registry and passes through un-rewritten.
 
 ### start_plugin.sh overrides
 
-| Variable                   | Default                               | Purpose                                                                              |
-| -------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
-| `REGISTRY_HOST`            | `localhost:5000`                      | Registry address reachable from the host (`helm push`).                              |
-| `REGISTRY_INCLUSTER`       | `registry:5000`                       | Registry address reachable from kind nodes / Flux.                                   |
-| `REGISTRY_CHART_REPO`      | `charts`                              | OCI path the chart is pushed under.                                                  |
-| `CHART_VERSION`            | `Chart.yaml .version`                 | Chart version to package/push/test.                                                  |
-| `APP_VERSION`              | `VERSION.yaml .version`               | App/image tag version.                                                               |
-| `ROOTSTOCK_IMAGE`          | `rootstock:<APP_VERSION>`             | Local build tag pushed to the registry for `--with-plugin`.                          |
-| `ROOTSTOCK_REGISTRY_IMAGE` | `registry:5000/rootstock:<tag>`       | In-cluster ref the Plugin/HelmRelease pulls from.                                    |
-| `TESTCONN_SOURCE_IMAGE`    | `curlimages/curl:8.11.1`              | Upstream curl image re-published for the chart's Helm test hook.                     |
-| `TESTCONN_REGISTRY_IMAGE`  | `registry:5000/curlimages/curl:<tag>` | In-cluster ref the test-connection pod pulls from.                                   |
-| `TARGET`                   | bundled DMTF mockup svc               | Redfish endpoint probed under `--with-plugin`; when set, the mockup is not deployed. |
-| `READY_TIMEOUT`            | `60`                                  | Seconds to wait for `READY=True`.                                                    |
-| `POLL_INTERVAL`            | `5`                                   | Seconds between readiness polls.                                                     |
+| Variable                   | Default                               | Purpose                                                          |
+| -------------------------- | ------------------------------------- | ---------------------------------------------------------------- |
+| `REGISTRY_HOST`            | `localhost:5000`                      | Registry address reachable from the host (`helm push`).          |
+| `REGISTRY_INCLUSTER`       | `registry:5000`                       | Registry address reachable from kind nodes / Flux.               |
+| `REGISTRY_CHART_REPO`      | `charts`                              | OCI path the chart is pushed under.                              |
+| `CHART_VERSION`            | `Chart.yaml .version`                 | Chart version to package/push/test.                              |
+| `APP_VERSION`              | `VERSION.yaml .version`               | App/image tag version.                                           |
+| `ROOTSTOCK_IMAGE`          | `rootstock:<APP_VERSION>`             | Local build tag pushed to the registry for `--with-plugin`.      |
+| `ROOTSTOCK_REGISTRY_IMAGE` | `registry:5000/rootstock:<tag>`       | In-cluster ref the Plugin/HelmRelease pulls from.                |
+| `TESTCONN_SOURCE_IMAGE`    | `curlimages/curl:8.11.1`              | Upstream curl image re-published for the chart's Helm test hook. |
+| `TESTCONN_REGISTRY_IMAGE`  | `registry:5000/curlimages/curl:<tag>` | In-cluster ref the test-connection pod pulls from.               |
+| `READY_TIMEOUT`            | `60`                                  | Seconds to wait for `READY=True`.                                |
+| `POLL_INTERVAL`            | `5`                                   | Seconds between readiness polls.                                 |
 
 ## Caveats
 
