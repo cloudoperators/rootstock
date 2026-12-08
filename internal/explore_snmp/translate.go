@@ -76,7 +76,7 @@ func LoadTranslateConfig(path string) (Rule, error) {
 	return cfg, nil
 }
 
-// Translate applies the configuration to the given metrics and returns a new slice containing the surviving, translated metrics.
+// Apply applies the rules to the metrics.
 func (r *Rule) Apply(metrics []metric) []metric {
 	removeMetrics := sliceToSet(r.Remove.Metrics)
 
@@ -133,13 +133,13 @@ func renameKey(key string, renames map[string]string) string {
 	return key
 }
 
-// renameLabels renames label keys configured globally (under allKey) and for the metric's key. The metric key passed here is the post-rename key.
+// renameLabels renames label keys configured globally (under allKey) and for the metric's key.
 func renameLabels(labels map[string]string, cfg map[string]map[string]string, key string) {
 	applyLabelRenames(labels, cfg[allKey])
 	applyLabelRenames(labels, cfg[key])
 }
 
-// applyLabelRenames moves each present old label to its new name. When the new name already exists it is overwritten by the renamed value.
+// applyLabelRenames moves each present old label to its new name.
 func applyLabelRenames(labels, renames map[string]string) {
 	for oldName, newName := range renames {
 		if oldName == newName {
