@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Translation layer applied to the metrics parsed from the snmp_exporter output.
+#
+# Processing order per metric:
+#   1. if its key is in `remove.metrics`, the whole metric is dropped
+#   2. labels listed under `remove.labels` (global or scoped to the metric key)
+#      are removed
+#   3. the metric key is renamed via `rename.metrics` (if present)
+#   4. labels are renamed via `rename.labels` (global or scoped to the key)
+
+remove:
+  # Drop these metrics entirely, by their (pre-rename) key.
+  metrics:
+    - pduMonPduNumber
+    - pdu_identifier
+
+  # Drop these labels. A label under `all` is removed from every metric; a
+  # label under a metric key is removed only from that metric.
+  labels:
+    all:
+      - pduOutRS
+    breaker_circuit_id:
+      - breaker_circuit_id
+    pduName:
+      - pduName
+
+rename:
+  # Rename metric keys: old -> new. Applied after removals.
+  metrics:
+    breaker_circuit_id: pdu_breaker_info
+    pdu3PhkWhAgg: pdu_energy_kwh_total
+
+  # Rename label keys: old -> new. `all` applies to every metric; a metric key
+  # scopes the rename to that metric. Applied after metric-key renames, so the
+  # scoping key below is the NEW metric key.
+  labels:
+    all:
+      pduOutPduNumber: pdu
+      pduOutNumber: outlet
+    pdu_breaker_info:
+      pduP2BrCktMonPduNumber: pdu
+      pduP2BrCktMonBrCctNumber: breaker
+      pduP2BrCktMonBrCctPhases: phases
+      pduP2BrCktMonBrCctBreakerOutletMap: outlet_map
