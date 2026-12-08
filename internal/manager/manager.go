@@ -46,10 +46,11 @@ func NewManager(
 
 	for _, cfg := range configs {
 		devices[cfg.IP] = &device{
-			ip:       cfg.IP,
-			username: username,
-			password: password,
-			protocol: cfg.Protocol,
+			ip:           cfg.IP,
+			username:     username,
+			password:     password,
+			protocol:     cfg.Protocol,
+			manufacturer: cfg.Manufacturer,
 		}
 	}
 
@@ -108,10 +109,11 @@ func (m *manager) getScrapeJobs() []*ScrapeJob {
 		if !d.currentlyScraped && time.Since(d.lastScraped) >= waitTime {
 			d.currentlyScraped = true
 			jobs = append(jobs, &ScrapeJob{
-				IP:       d.ip,
-				Username: d.username,
-				Password: d.password,
-				Protocol: d.protocol,
+				IP:           d.ip,
+				Username:     d.username,
+				Password:     d.password,
+				Protocol:     d.protocol,
+				Manufacturer: d.manufacturer,
 			})
 		}
 	}
