@@ -4,7 +4,6 @@
 package snmp_filters
 
 import (
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -177,12 +176,47 @@ func TestTranslate(t *testing.T) {
 	}
 }
 
-// TestTranslateWithFixtureConfig loads the example translation layer from
-// testdata and verifies that Apply performs the transformations it describes.
+// TestTranslateWithFixtureConfig verifies that Apply performs the
+// transformations described by an example translation layer definition.
 func TestTranslateWithFixtureConfig(t *testing.T) {
-	raw, err := os.ReadFile("../../testdata/snmp-outputs/translate.yaml")
-	require.NoError(t, err)
-	require.NoError(t, Update(raw))
+	const translateConfig = `
+remove:
+  # Drop these metrics entirely, by their (pre-rename) key.
+  metrics:
+    - pduMonPduNumber
+    - pdu_identifier
+
+  # Drop these labels. A label under ` + "`all`" + ` is removed from every metric; a
+  # label under a metric key is removed only from that metric.
+  labels:
+    all:
+      - pduOutRS
+    breaker_circuit_id:
+      - breaker_circuit_id
+    pduName:
+      - pduName
+
+rename:
+  # Rename metric keys: old -> new. Applied last.
+  metrics:
+    breaker_circuit_id: pdu_breaker_info
+    pdu3PhkWhAgg: pdu_energy_kwh_total
+
+  # Rename label keys: old -> new. ` + "`all`" + ` applies to every metric; a metric key
+  # scopes the rename to that metric. Applied before metric-key renames, so the
+  # scoping key below is the ORIGINAL metric key.
+  labels:
+    all:
+      pduOutPduNumber: pdu
+      pduOutNumber: outlet
+    breaker_circuit_id:
+      pduP2BrCktMonPduNumber: pdu
+      pduP2BrCktMonBrCctNumber: breaker
+      pduP2BrCktMonBrCctPhases: phases
+      pduP2BrCktMonBrCctBreakerOutletMap: outlet_map
+`
+
+	require.NoError(t, Update([]byte(translateConfig)))
 
 	in := []metric.Metric{
 		// Dropped entirely by remove.metrics.
