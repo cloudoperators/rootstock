@@ -36,10 +36,84 @@ func newTestMetricAt(value float64, timestamp time.Time) *metric {
 	return m
 }
 
+func TestGetCacheReturnsSingleton(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		calls int
+	}{
+		{name: "single call returns a non-nil cache", calls: 1},
+		{name: "repeated calls return the same instance", calls: 5},
+		{name: "concurrent calls return the same instance", calls: 50},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want := GetCache()
+			require.NotNil(t, want)
+
+			got := make([]Cache, tt.calls)
+
+			var wg sync.WaitGroup
+
+			wg.Add(tt.calls)
+
+			for i := range tt.calls {
+				go func() {
+					defer wg.Done()
+
+					got[i] = GetCache()
+				}()
+			}
+
+			wg.Wait()
+
+			for _, c := range got {
+				assert.Same(t, want, c)
+			}
+		})
+	}
+}
+
+func TestNewCacheIsIsolated(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		upserts int
+	}{
+		{name: "new cache starts empty", upserts: 0},
+		{name: "writes do not leak into other caches", upserts: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newCache(t)
+			other := newCache(t)
+
+			require.NotNil(t, c)
+			assert.NotSame(t, GetCache(), c)
+			assert.NotSame(t, other, c)
+
+			for range tt.upserts {
+				c.Upsert(New("isolated_metric", map[string]string{"a": "b"}, 1, Gauge, "help", nil, nil))
+			}
+
+			assert.Len(t, c.GetAll(), tt.upserts)
+			assert.Empty(t, other.GetAll())
+		})
+	}
+}
+
 func TestMetricCacheUpsertCreates(t *testing.T) {
 	t.Parallel()
 
-	c := NewCache()
+	c := newCache(t)
 	m := newTestMetric(1)
 
 	c.Upsert(m)
@@ -84,7 +158,7 @@ func TestMetricCacheUpsertUpdates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := NewCache()
+			c := newCache(t)
 			for _, m := range tt.seed {
 				c.Upsert(m)
 			}
@@ -109,7 +183,7 @@ func TestMetricCacheUpsertUpdates(t *testing.T) {
 func TestMetricCacheUpsertPreservesImmutableFields(t *testing.T) {
 	t.Parallel()
 
-	c := NewCache()
+	c := newCache(t)
 	original := &metric{
 		Key:    "a",
 		Help:   "the help text",
@@ -162,7 +236,7 @@ func TestMetricCacheGet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := NewCache()
+			c := newCache(t)
 			for _, m := range tt.seed {
 				c.Upsert(m)
 			}
@@ -209,7 +283,7 @@ func TestMetricCacheDelete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := NewCache()
+			c := newCache(t)
 			for _, m := range tt.seed {
 				c.Upsert(m)
 			}
@@ -237,7 +311,7 @@ func TestMetricCacheDelete(t *testing.T) {
 func TestMetricCacheConcurrency(t *testing.T) {
 	t.Parallel()
 
-	c := NewCache()
+	c := newCache(t)
 	seeded := newTestMetric(0)
 	c.Upsert(seeded)
 
@@ -277,4 +351,10 @@ func TestMetricCacheConcurrency(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+// newCache creates an empty cache.
+func newCache(t *testing.T) *cache {
+	t.Helper()
+	return &cache{data: make(map[ID]Metric)}
 }

@@ -26,11 +26,16 @@ and this project adheres to
     [#178](https://github.com/cloudoperators/rootstock/pull/178)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 01-01-1970
+- 08-12-2026
   - snmp: Add snmp translation
     [#179](https://github.com/cloudoperators/rootstock/pull/179)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+- 01-01-1970
+  - metric: Add process-wide cache singleton
+    [#181](https://github.com/cloudoperators/rootstock/pull/181)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ### 🐛 Bug Fixes
 

@@ -13,7 +13,24 @@ import (
 // that is not present in the cache.
 var ErrMetricNotFound = "metric with key %q not found in cache"
 
-// NewCache creates an empty MetricCache.
+var (
+	instance     Cache
+	instanceOnce sync.Once
+)
+
+// GetCache returns the process-wide Cache singleton, lazily creating it on
+// first use. It is safe for concurrent use.
+func GetCache() Cache {
+	instanceOnce.Do(func() {
+		instance = &cache{data: make(map[ID]Metric)}
+	})
+
+	return instance
+}
+
+// NewCache returns a new, empty Cache that is independent of the GetCache
+// singleton. It is meant for short-lived, isolated collections of metrics, such
+// as the result of a single on-demand probe.
 func NewCache() Cache {
 	return &cache{data: make(map[ID]Metric)}
 }
