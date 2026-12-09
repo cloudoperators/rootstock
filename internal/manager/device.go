@@ -25,10 +25,11 @@ type DeviceConfig struct {
 
 // ScrapeJob is returned by getScrapeJob and contains only what a scraper needs to do its work.
 type ScrapeJob struct {
-	IP       string
-	Username string
-	Password string
-	Protocol string // identifies which scraper to call
+	IP           string
+	Username     string
+	Password     string
+	Protocol     string // identifies which scraper to call
+	Manufacturer string
 }
 
 type device struct {

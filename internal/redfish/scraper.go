@@ -5,12 +5,120 @@ package redfish
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
 
+	"github.com/cloudoperators/rootstock/internal/filters"
 	"github.com/cloudoperators/rootstock/internal/manager"
+	"github.com/cloudoperators/rootstock/internal/metric"
 )
 
 // Scrape implements the redfish scrape function and satisfies the manager scraper signature.
-func Scrape(_ context.Context, _ manager.ScrapeJob) (int, error) {
-	// implement redfish scraper logic
+//
+//	TODO:
+//	This is the most basic minimal viable implementation to enable the performance test implementation.
+//	Real implementation of the scraper is pending on another branch
+func Scrape(ctx context.Context, sj manager.ScrapeJob) (int, error) {
+	c := metric.CACHE
+
+	address := sj.IP
+	baseURL, err := url.Parse(address)
+
+	sjProtocol := metric.Protocol(sj.Protocol)
+	routes, err := filters.GetRoutes(sjProtocol, sj.Manufacturer)
+	if err != nil {
+		return 1, fmt.Errorf("couldn't get routes from filters: %w", err)
+	}
+
+	// for each route in the scrape job
+	for _, r := range routes {
+		meta, err := fetchOneMeta(ctx, baseURL, sjProtocol, sj.Manufacturer)
+		if err != nil {
+			return 1, fmt.Errorf("couldn't fetch metadata: %w", err)
+		}
+
+		rules, err := filters.GetRulesByRoute(metric.Protocol(sj.Protocol), sj.Manufacturer, r)
+		if err != nil {
+			return 1, fmt.Errorf("couldn't get rule from route: %w", err)
+		}
+
+		// for each rule of each route in the scrape job
+		for _, rule := range rules {
+			jsonResult, err := fetchJSON(ctx, baseURL, r)
+			if err != nil {
+				return 1, fmt.Errorf("couldn't fetch metrics from %q: %w", r, err)
+			}
+
+			// apply rule, construct metric
+			now := time.Now()
+			metric, err := rule.Apply(jsonResult, r, &now, meta)
+			if err != nil {
+				return 1, fmt.Errorf("couldn't apply rule %q for route %q: %w", rule.Key, r, err)
+			}
+
+			c.Upsert(metric)
+		}
+	}
+
 	return 0, nil
+}
+
+// TODO see `Scrape()` comment
+func fetchOneMeta(
+	ctx context.Context,
+	baseURL *url.URL,
+	protocol metric.Protocol,
+	manufacturer string,
+) (metric.Metadata, error) {
+	metaRoute, err := filters.GetMetaRoute(protocol, manufacturer)
+	if err != nil {
+		return nil, fmt.Errorf("get metadata route: %w", err)
+	}
+
+	jsonResult, err := fetchJSON(ctx, baseURL, metaRoute)
+	if err != nil {
+		return nil, fmt.Errorf("fetch metadata from %q: %w", metaRoute, err)
+	}
+
+	meta, err := metric.NewMeta(jsonResult, baseURL.Host, protocol)
+	if err != nil {
+		return nil, fmt.Errorf("decode metadata: %w", err)
+	}
+
+	return meta, nil
+}
+
+// TODO see `Scrape()` comment
+func fetchJSON(ctx context.Context, baseURL *url.URL, route string) (raw json.RawMessage, err error) {
+	// build request
+	requestURL := baseURL.JoinPath(route).String()
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		requestURL,
+		nil)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't build request %q: %w", requestURL, err)
+	}
+
+	// send request
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't send request %q: %w", requestURL, err)
+	}
+	defer res.Body.Close()
+
+	// should return 2XX
+	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("request %q returned HTTP %d", requestURL, res.StatusCode)
+	}
+
+	// return raw json
+	json.NewDecoder(res.Body).Decode(&raw)
+	io.Copy(io.Discard, res.Body)
+	return raw, nil
 }

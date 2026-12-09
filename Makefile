@@ -107,9 +107,21 @@ test-integration: mockup-start ## Start mockup server, run integration tests, st
 test-contract: ## Run contract tests (TODO: not yet implemented)
 	@echo "TODO: contract tests not yet implemented"
 
-test-performance: ## Run performance tests (TODO: not yet implemented)
-	@echo "TODO: performance tests not yet implemented"
-	@echo "TODO: will cover queue length and concurrent API request limits"
+PERFTEST_TIME    ?= 2s
+PERFTEST_COUNT   ?= 1
+PERFTEST_CPU     ?= 1
+PERFTEST_TIMEOUT ?= 10m
+
+test-performance: ## Run native Go benchmarks under performance/
+	@echo "$(green) performance testing$(reset)"
+	go test ./performance/... \
+		-run='^$$' \
+		-bench=. \
+		-benchmem \
+		-benchtime='$(PERFTEST_TIME)' \
+		-count='$(PERFTEST_COUNT)' \
+		-cpu='$(PERFTEST_CPU)' \
+		-timeout='$(PERFTEST_TIMEOUT)'
 
 test-changelog: ## Run the local changelog generation test suite
 	@echo "$(green) testing changelog generation$(reset)"
