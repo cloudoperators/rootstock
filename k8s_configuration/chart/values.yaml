@@ -61,6 +61,9 @@ redfish:
 filters:
   redfish: {}
 
+filtersSnmp:
+  snmp: {}
+
 
 # Image used by the Helm test hook (templates/tests/test-connection.yaml) that
 # curls the /healthz and /ready endpoints. Parameterized so environments that

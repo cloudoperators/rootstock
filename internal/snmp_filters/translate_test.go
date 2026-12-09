@@ -267,3 +267,47 @@ rename:
 		assert.InDelta(t, want[i].Value, read.Value, 0)
 	}
 }
+
+func TestIsEmpty(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  rulesConfig
+		want bool
+	}{
+		{
+			name: "zero config is empty",
+			cfg:  rulesConfig{},
+			want: true,
+		},
+		{
+			name: "remove metrics makes it non-empty",
+			cfg:  rulesConfig{Remove: removeConfig{Metrics: []string{"drop_me"}}},
+			want: false,
+		},
+		{
+			name: "remove labels makes it non-empty",
+			cfg:  rulesConfig{Remove: removeConfig{Labels: map[string][]string{allKey: {"gone"}}}},
+			want: false,
+		},
+		{
+			name: "rename metrics makes it non-empty",
+			cfg:  rulesConfig{Rename: renameConfig{Metrics: map[string]string{"old": "new"}}},
+			want: false,
+		},
+		{
+			name: "rename labels makes it non-empty",
+			cfg:  rulesConfig{Rename: renameConfig{Labels: map[string]map[string]string{allKey: {"old": "new"}}}},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw, err := yaml.Marshal(tt.cfg)
+			require.NoError(t, err)
+			require.NoError(t, Update(raw))
+
+			assert.Equal(t, tt.want, IsEmpty())
+		})
+	}
+}

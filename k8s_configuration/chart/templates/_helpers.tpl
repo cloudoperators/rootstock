@@ -127,3 +127,15 @@ filters:
 {{- else }} {}
 {{- end }}
 {{- end }}
+
+{{/*
+Render the snmp_filters.yaml content from .Values.filtersSnmp (protocol ->
+manufacturer -> metadata route + rules per route).
+*/}}
+{{- define "rootstock.snmp-filters" -}}
+filters:
+{{- with .Values.filtersSnmp }}
+{{- toYaml . | nindent 2 }}
+{{- else }} {}
+{{- end }}
+{{- end }}

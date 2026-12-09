@@ -48,6 +48,13 @@ spec:
         manufacturer), rendered as filters.yaml. Empty by default.
       type: map
       required: false
+    - name: snmp_filters
+      displayName: snmp metric filters
+      description: >-
+        Metric filter definition (for metric keys and labesl to remove or rename), 
+        rendered as snmp_filters.yaml. Empty by default.
+      type: map
+      required: false
     - name: serviceMonitor.enabled
       displayName: Enable ServiceMonitor
       description: Create a Prometheus Operator ServiceMonitor for /metrics.

@@ -68,6 +68,10 @@ spec:
               mountPath: {{ .Values.rootstock.config.folder }}/filters.yaml
               subPath: filters.yaml
               readOnly: true
+            - name: filters-snmp
+              mountPath: {{ .Values.rootstock.config.folder }}/snmp_filters.yaml
+              subPath: snmp_filters.yaml
+              readOnly: true
         {{- if .Values.snmpExporter.enabled }}
         - name: snmp-exporter
           securityContext:
@@ -122,6 +126,13 @@ spec:
             items:
               - key: filters.yaml
                 path: filters.yaml
+        - name: filters-snmp
+          configMap:
+            name: {{ include "rootstock.fullname" . }}-snmp-filters
+            defaultMode: 0400
+            items:
+              - key: snmp_filters.yaml
+                path: snmp_filters.yaml
         {{- if .Values.snmpExporter.enabled }}
         - name: snmp-config
           configMap:
