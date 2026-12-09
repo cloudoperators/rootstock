@@ -22,7 +22,7 @@ type clientImpl struct {
 
 type Client interface {
 	// GetMetrics returns metric s from the snmp exporter for a given module
-	GetMetrics(context.Context, string, any) (any, error)
+	GetMetrics(context.Context, string) ([]byte, error)
 }
 
 func NewClient(baseURL *url.URL, logger log.MinInterface) Client {
@@ -33,7 +33,9 @@ func NewClient(baseURL *url.URL, logger log.MinInterface) Client {
 	}
 }
 
-func (c *clientImpl) GetMetrics(ctx context.Context, path string, result any) (any, error) {
+func (c *clientImpl) GetMetrics(ctx context.Context, path string) ([]byte, error) {
+	var result []byte
+
 	fullURL := c.baseURL.ResolveReference(&url.URL{Path: path})
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL.String(), http.NoBody)
