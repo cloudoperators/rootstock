@@ -61,7 +61,7 @@ func BenchmarkRedfishPipeline(b *testing.B) {
 			b.RunParallel(func(pb *testing.PB) {
 				for pb.Next() { // while there is another iteration to be done
 					scrapeCtx, cancel := context.WithTimeout(ctx, scrapeTimeout)
-					_, err := scrape(scrapeCtx, job)
+					_, err := scrape(scrapeCtx, &job)
 					cancel()
 					if err != nil {
 						b.Errorf("Redfish scrape failed: %v", err)

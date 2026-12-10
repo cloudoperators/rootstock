@@ -32,13 +32,13 @@ func WithHTTPClient(client *http.Client) Option {
 // optionally set the http client used.
 // default is using a TCP stack.
 // reason: performance tests override it with an in-memory client-server pattern to avoid TCP overhead.
-func NewScraper(opts ...Option) func(context.Context, manager.ScrapeJob) (int, error) {
+func NewScraper(opts ...Option) func(context.Context, *manager.ScrapeJob) (int, error) {
 	cfg := scraperConfig{client: http.DefaultClient}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
 
-	return func(ctx context.Context, sj manager.ScrapeJob) (int, error) {
+	return func(ctx context.Context, sj *manager.ScrapeJob) (int, error) {
 		return scrape(ctx, sj, cfg.client)
 	}
 }
@@ -46,7 +46,7 @@ func NewScraper(opts ...Option) func(context.Context, manager.ScrapeJob) (int, e
 // TODO:
 // This is the most basic minimal viable implementation to enable the performance test implementation.
 // Real implementation of the scraper is pending on another branch
-func scrape(ctx context.Context, sj manager.ScrapeJob, client *http.Client) (int, error) {
+func scrape(ctx context.Context, sj *manager.ScrapeJob, client *http.Client) (int, error) {
 	c := metric.CACHE
 
 	address := sj.IP
