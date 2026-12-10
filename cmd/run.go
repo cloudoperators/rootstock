@@ -15,7 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/cloudoperators/rootstock/internal/communication/rest"
-	"github.com/cloudoperators/rootstock/internal/filters"
+	"github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
 	"github.com/cloudoperators/rootstock/pkg/log"
 	v "github.com/cloudoperators/rootstock/pkg/version"
@@ -150,11 +150,11 @@ func watchFilters(file string) error {
 	return InitFileConfig(
 		file,
 		func(content []byte) error {
-			if err := filters.Update(content); err != nil {
+			if err := redfish.Update(content); err != nil {
 				return fmt.Errorf("failed to load filters file: %w", err)
 			}
 
-			if filters.IsEmpty() {
+			if redfish.IsEmpty() {
 				logger.Warn("filters file parsed but contains no metric rules", "file", file)
 			}
 
