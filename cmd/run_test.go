@@ -132,5 +132,3 @@ func TestWatchFilters(t *testing.T) {
 		})
 	}
 }
-
-//go:fix inline

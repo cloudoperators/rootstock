@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -47,9 +46,8 @@ func run() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "run",
 		Short: fmt.Sprintf(`run the %s server`, cliName),
-		// Args:  cobra.ExactArgs(1),
 		Run: func(_ *cobra.Command, _ []string) {
-			logger.Info("rootstock binary", "version", v.ReadAll())
+			logger.Info(cliName+" binary", "version", v.ReadAll())
 
 			sTimeout, err := time.ParseDuration(scrapeTimeout.Value())
 			if err != nil {
@@ -62,19 +60,24 @@ func run() *cobra.Command {
 			scrapeTimeoutValue = sTimeout
 
 			logger.Info(
-				"rootstock configurations",
+				cliName+" configurations",
 				"port", port.Value(),
 				"scrapeTimeout", sTimeout.String(),
 			)
 
+			server := rest.New(port.Value(), logger, sTimeout)
+
 			shutdown.AddStopFunction(func() { server.Stop(shutdown.GetContext()) })
 
 			registerFiltersWatch()
-			registerCredentialsWatchAndRunServer()
+			registerCredentialsWatch(server)
+
+			logger.Info("starting HTTP server", "port", port.Value())
+			server.ListenAndServe()
 
 			ctx := shutdown.GetContext()
 			<-ctx.Done()
-			logger.Info("context done", "err", ctx.Err())
+			logger.Info("context done", log.KeyError, ctx.Err())
 
 			if errors.Is(ctx.Err(), context.Canceled) {
 				shutdown.StopNowWith(0)
@@ -84,22 +87,16 @@ func run() *cobra.Command {
 		},
 	}
 
-	// Here you will define your flags and configuration settings.
-	// Cobra supports persistent flags, which, if defined here,
-	// will be global for your application.
-
+	// Local flags, only available on the run subcommand.
 	port.Register(c.Flags())
 	scrapeTimeout.Register(c.Flags())
 
 	return c
 }
 
-var (
-	serverLock sync.Mutex
-	server     rest.Server
-)
-
-func registerCredentialsWatchAndRunServer() {
+// registerCredentialsWatch watches redfish_pdus.yaml and hands the parsed
+// credentials to server on every change, so no server restart is needed.
+func registerCredentialsWatch(server rest.Server) {
 	file := filepath.Join(configFolder.Value(), redfishCredFile)
 	err := InitFileConfig(
 		file,
@@ -120,30 +117,12 @@ func registerCredentialsWatchAndRunServer() {
 				logger.Warn("credentials file parsed but contains no PDUs — all probe requests will be rejected")
 			}
 
-			dynamicRunServer(logger, newCreds)
+			server.SetCredentials(newCreds)
 
 			return nil
 		},
 	)
 	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
-}
-
-func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials) {
-	serverLock.Lock()
-	defer serverLock.Unlock()
-
-	if server != nil {
-		server.Stop(shutdown.GetContext())
-	}
-
-	server = rest.New(
-		port.Value(),
-		l,
-		creds,
-		scrapeTimeoutValue,
-	)
-	l.Info("starting HTTP server", "port", port.Value())
-	server.ListenAndServe()
 }
 
 // registerFiltersWatch watches filters.yaml in the config folder and reloads
@@ -159,7 +138,7 @@ func registerFiltersWatch() {
 // warning is logged and no filter rules are loaded.
 func watchFilters(file string) error {
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
-		logger.Warn("filters file not found — no metric rules loaded", "file", file)
+		logger.Warn("filters file not found — no metric rules loaded", logKeyFile, file)
 
 		return nil
 	}
@@ -172,10 +151,10 @@ func watchFilters(file string) error {
 			}
 
 			if redfish.IsEmpty() {
-				logger.Warn("filters file parsed but contains no metric rules", "file", file)
+				logger.Warn("filters file parsed but contains no metric rules", logKeyFile, file)
 			}
 
-			logger.Info("filters loaded", "file", file)
+			logger.Info("filters loaded", logKeyFile, file)
 
 			return nil
 		},
