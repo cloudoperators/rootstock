@@ -12,6 +12,7 @@ import (
 
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
 
 	"github.com/cloudoperators/rootstock/internal/manager"
 	"github.com/cloudoperators/rootstock/internal/metric"
@@ -23,6 +24,7 @@ import (
 // exporter for the job's device and publishes the resulting metrics on out.
 func NewScraper(
 	logger log.MinInterface,
+	cache metric.Cache,
 	out chan<- []metric.Metric,
 ) func(ctx context.Context, job manager.ScrapeJob) (int, error) {
 	// scrape satisfies the manager scraper signature.
@@ -34,7 +36,7 @@ func NewScraper(
 
 		client := NewClient(baseURL, logger)
 
-		metrics, err := scrapeAll(ctx, client, job)
+		metrics, err := scrapeAll(ctx, client, job, cache)
 		if err != nil {
 			return 0, err
 		}
@@ -49,8 +51,8 @@ func NewScraper(
 	}
 }
 
-func scrapeAll(ctx context.Context, client Client, job manager.ScrapeJob) ([]metric.Metric, error) {
-	var parser expfmt.TextParser
+func scrapeAll(ctx context.Context, client Client, job manager.ScrapeJob, cache metric.Cache) ([]metric.Metric, error) {
+	parser := expfmt.NewTextParser(model.UTF8Validation)
 
 	panduitMetrics, err := client.GetMetrics(ctx, fmt.Sprintf("/snmp?target=%s&module=panduit", job.IP))
 	if err != nil {
@@ -63,10 +65,13 @@ func scrapeAll(ctx context.Context, client Client, job manager.ScrapeJob) ([]met
 	}
 
 	// translate the data
-	allMetrics := append(panduitMetrics, pduMetrics...)
+	allMetrics := make([]byte, 0, len(panduitMetrics)+len(pduMetrics))
+	allMetrics = append(allMetrics, panduitMetrics...)
+	allMetrics = append(allMetrics, pduMetrics...)
+
 	families, err := parser.TextToMetricFamilies(bytes.NewReader(allMetrics))
 	if err != nil {
-		return nil, fmt.Errorf("parse panduit snmp exposition: %w", err)
+		return nil, fmt.Errorf("parse snmp exposition: %w", err)
 	}
 
 	result := make([]metric.Metric, 0, len(families))
@@ -89,9 +94,14 @@ func scrapeAll(ctx context.Context, client Client, job manager.ScrapeJob) ([]met
 		}
 	}
 
-	// save the data to the cache
+	filteredMetrics := snmpfilters.Apply(result)
 
-	return snmpfilters.Apply(result), nil
+	// save the data to the cache
+	for _, fm := range filteredMetrics {
+		cache.Upsert(fm)
+	}
+
+	return filteredMetrics, nil
 }
 
 // sampleValue extracts the numeric value from a parsed exposition sample,
