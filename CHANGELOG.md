@@ -112,6 +112,10 @@ and this project adheres to
     [#180](https://github.com/cloudoperators/rootstock/pull/180)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+  - tooling: Update license header to 2026
+    [#186](https://github.com/cloudoperators/rootstock/pull/186)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### ⚙️ Miscellaneous
 
@@ -188,6 +192,11 @@ and this project adheres to
     [#145](https://github.com/cloudoperators/rootstock/pull/145)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 01-01-1970
+  - manager: Typed protocol, manufacturer and *ScrapeJob
+    [#182](https://github.com/cloudoperators/rootstock/pull/182)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 0.2.0
 
@@ -197,7 +206,7 @@ and this project adheres to
   - tooling: Local kind deployment
     [#80](https://github.com/cloudoperators/rootstock/pull/80)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.1.0...v0.2.0))
-    by [@mtrx1337](https://github.com/mtrx1337)
+    by [@mtrxtech](https://github.com/mtrxtech)
 - 29-10-2026
   - manager: Add redfish scrape manager logic
     [#83](https://github.com/cloudoperators/rootstock/pull/83)
