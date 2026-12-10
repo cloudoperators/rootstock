@@ -46,9 +46,8 @@ func run() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "run",
 		Short: fmt.Sprintf(`run the %s server`, cliName),
-		// Args:  cobra.ExactArgs(1),
 		Run: func(_ *cobra.Command, _ []string) {
-			logger.Info("rootstock binary", "version", v.ReadAll())
+			logger.Info(cliName+" binary", "version", v.ReadAll())
 
 			sTimeout, err := time.ParseDuration(scrapeTimeout.Value())
 			if err != nil {
@@ -61,7 +60,7 @@ func run() *cobra.Command {
 			scrapeTimeoutValue = sTimeout
 
 			logger.Info(
-				"rootstock configurations",
+				cliName+" configurations",
 				"port", port.Value(),
 				"scrapeTimeout", sTimeout.String(),
 			)
@@ -78,7 +77,7 @@ func run() *cobra.Command {
 
 			ctx := shutdown.GetContext()
 			<-ctx.Done()
-			logger.Info("context done", "err", ctx.Err())
+			logger.Info("context done", log.KeyError, ctx.Err())
 
 			if errors.Is(ctx.Err(), context.Canceled) {
 				shutdown.StopNowWith(0)
@@ -88,10 +87,7 @@ func run() *cobra.Command {
 		},
 	}
 
-	// Here you will define your flags and configuration settings.
-	// Cobra supports persistent flags, which, if defined here,
-	// will be global for your application.
-
+	// Local flags, only available on the run subcommand.
 	port.Register(c.Flags())
 	scrapeTimeout.Register(c.Flags())
 
@@ -142,7 +138,7 @@ func registerFiltersWatch() {
 // warning is logged and no filter rules are loaded.
 func watchFilters(file string) error {
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
-		logger.Warn("filters file not found — no metric rules loaded", "file", file)
+		logger.Warn("filters file not found — no metric rules loaded", logKeyFile, file)
 
 		return nil
 	}
@@ -155,46 +151,10 @@ func watchFilters(file string) error {
 			}
 
 			if redfish.IsEmpty() {
-				logger.Warn("filters file parsed but contains no metric rules", "file", file)
+				logger.Warn("filters file parsed but contains no metric rules", logKeyFile, file)
 			}
 
-			logger.Info("filters loaded", "file", file)
-
-			return nil
-		},
-	)
-}
-
-// registerFiltersWatch watches filters.yaml in the config folder and reloads
-// the filter rules on every change. A missing file is not fatal; an invalid
-// file at startup is.
-func registerFiltersWatch() {
-	file := filepath.Join(configFolder.Value(), filtersFile)
-	fatalOnError(watchFilters(file), fmt.Sprintf("failed to register file watch on %q", file))
-}
-
-// watchFilters loads the filter definition from file into the filters package
-// and keeps it in sync with the file content. If the file does not exist, a
-// warning is logged and no filter rules are loaded.
-func watchFilters(file string) error {
-	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
-		logger.Warn("filters file not found — no metric rules loaded", "file", file)
-
-		return nil
-	}
-
-	return InitFileConfig(
-		file,
-		func(content []byte) error {
-			if err := redfish.Update(content); err != nil {
-				return fmt.Errorf("failed to load filters file: %w", err)
-			}
-
-			if redfish.IsEmpty() {
-				logger.Warn("filters file parsed but contains no metric rules", "file", file)
-			}
-
-			logger.Info("filters loaded", "file", file)
+			logger.Info("filters loaded", logKeyFile, file)
 
 			return nil
 		},

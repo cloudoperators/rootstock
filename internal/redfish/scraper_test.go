@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudoperators/rootstock/internal/filters"
+	"github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/manager"
 	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/pkg/log"
@@ -469,8 +469,8 @@ func newScraperTestServer(t *testing.T) *httptest.Server {
 }
 
 func TestScrape_Success(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	// Not parallel: redfish.Update writes to package-level state.
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	server := newScraperTestServer(t)
 	defer server.Close()
@@ -494,8 +494,8 @@ func TestScrape_Success(t *testing.T) {
 }
 
 func TestScrape_UnknownManufacturer(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	// Not parallel: redfish.Update writes to package-level state.
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	server := newScraperTestServer(t)
 	defer server.Close()
@@ -517,8 +517,8 @@ func TestScrape_UnknownManufacturer(t *testing.T) {
 }
 
 func TestScrape_MetadataFetchFails(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	// Not parallel: redfish.Update writes to package-level state.
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	mux := http.NewServeMux()
 
@@ -551,8 +551,8 @@ func TestScrape_MetadataFetchFails(t *testing.T) {
 }
 
 func TestScrape_TwoPDUsProduceDistinctMetrics(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	// Not parallel: redfish.Update writes to package-level state.
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	mux := http.NewServeMux()
 
@@ -609,8 +609,8 @@ func TestScrape_TwoPDUsProduceDistinctMetrics(t *testing.T) {
 }
 
 func TestScrape_MetricLabels(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	// Not parallel: redfish.Update writes to package-level state.
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	server := newScraperTestServer(t)
 	defer server.Close()
@@ -653,8 +653,8 @@ func TestScrape_MetricLabels(t *testing.T) {
 }
 
 func TestScrape_SecondScrapeNoDuplicates(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	// Not parallel: redfish.Update writes to package-level state.
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	server := newScraperTestServer(t)
 	defer server.Close()
@@ -680,8 +680,8 @@ func TestScrape_SecondScrapeNoDuplicates(t *testing.T) {
 }
 
 func TestScrape_DataFetchFails_OtherPDUSucceeds(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	// Not parallel: redfish.Update writes to package-level state.
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	mux := http.NewServeMux()
 
@@ -732,9 +732,9 @@ func TestScrape_DataFetchFails_OtherPDUSucceeds(t *testing.T) {
 }
 
 func TestScrape_WithCache(t *testing.T) {
-	// Not parallel: filters.Update writes to package-level state and the
+	// Not parallel: redfish.Update writes to package-level state and the
 	// singleton cache is shared.
-	require.NoError(t, filters.Update([]byte(scraperFilterContent)))
+	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
 	server := newScraperTestServer(t)
 	defer server.Close()

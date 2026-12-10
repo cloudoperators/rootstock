@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudoperators/rootstock/internal/filters"
+	"github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/pkg/log"
 )
@@ -61,7 +61,7 @@ func TestProbeHandler(t *testing.T) {
 	// package-level filter state.
 	t.Parallel()
 
-	require.NoError(t, filters.Update([]byte(probeFilterContent)))
+	require.NoError(t, redfish.Update([]byte(probeFilterContent)))
 
 	pdu := newFakePDU(t)
 	host := pdu.Listener.Addr().String()

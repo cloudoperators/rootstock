@@ -58,7 +58,7 @@ func InitFileConfig(
 	update := func() error {
 		content, err := readConfigContent(filePath)
 		if err != nil {
-			return fmt.Errorf("failed to read config file %q - %w", filePath, err)
+			return fmt.Errorf("failed to read config file %q: %w", filePath, err)
 		}
 
 		mu.Lock()
@@ -69,7 +69,7 @@ func InitFileConfig(
 		}
 
 		if err := updateFunc(content); err != nil {
-			return fmt.Errorf("failed to update clients on config file change - %w", err)
+			return fmt.Errorf("failed to update clients on config file change: %w", err)
 		}
 
 		lastContent = content

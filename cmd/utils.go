@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/cloudoperators/rootstock/internal/shutdown"
+	"github.com/cloudoperators/rootstock/pkg/log"
 )
 
 const (
@@ -65,7 +66,7 @@ type CLIParameter[T int | bool | string] interface {
 	Register(fs *pflag.FlagSet)
 }
 
-// parameter is the configuration input for registering a new comandline parameter.
+// parameter is the configuration input for registering a new command line parameter.
 type parameter[T int | bool | string] struct {
 	// dot-separated configKey of the parameter in config file. Per default this value
 	// is assumed to be relative and the clis default root-level key is added.
@@ -78,15 +79,14 @@ type parameter[T int | bool | string] struct {
 	envVar string
 	// cli parameter name (without dashes)
 	cliFlag string
-	// // 1 letter shorthand (without dashes) for the cli parameter. Will only be set
-	// // if non-empty
-	// CliShorthand string
 	// description of the parameter (showing up in tool tip)
 	usage string
 	// default value of the parameter if not set elsewhere
 	defaultValue T
 
-	baseKey      string
+	// optional base key; overrides the cli root-level key if set
+	baseKey string
+	// optional 1 letter shorthand (without dashes) for the cli parameter
 	cliShorthand string
 }
 
@@ -182,7 +182,7 @@ func fatalOnError(err error, msg string) {
 		return
 	}
 
-	logger.Error(msg, "err", err)
+	logger.Error(msg, log.KeyError, err)
 	shutdown.StopNow()
 }
 

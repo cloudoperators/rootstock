@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudoperators/rootstock/internal/filters"
+	"github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/manager"
 	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/pkg/log"
@@ -102,7 +102,7 @@ func (s *scraper) scrape(ctx context.Context, manufacturer string) (int, error) 
 
 	logErrors(errs)
 
-	rules, err := filters.GetRules(metric.Redfish, manufacturer)
+	rules, err := redfish.GetRules(metric.Redfish, manufacturer)
 	if err != nil {
 		return 0, fmt.Errorf("get rules for %q: %w", manufacturer, err)
 	}
@@ -205,7 +205,7 @@ func (s *scraper) fetchMetadata(
 	ctx context.Context,
 	ip, manufacturer string,
 ) (map[string]metric.Metadata, []error) {
-	metaRoute, err := filters.GetMetaRoute(metric.Redfish, manufacturer)
+	metaRoute, err := redfish.GetMetaRoute(metric.Redfish, manufacturer)
 	if err != nil {
 		return nil, []error{fmt.Errorf("get meta route for %q: %w", manufacturer, err)}
 	}
@@ -243,7 +243,7 @@ func (s *scraper) fetchMetadata(
 func (s *scraper) buildMetrics(
 	ctx context.Context,
 	u string,
-	rules map[metric.ID]filters.Rule,
+	rules map[metric.ID]redfish.Rule,
 	meta metric.Metadata,
 	now *time.Time,
 ) (int, []error) {

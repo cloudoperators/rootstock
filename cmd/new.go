@@ -53,7 +53,7 @@ var (
 	).WithShorthand("l")
 	logFormat = NewParameter(
 		"log.format", "LOG_FORMAT", "log-format",
-		"if this flag is set, logs will be presented in text format - options: text, json",
+		"log output format - options: text, json",
 		"json",
 	).WithShorthand("f")
 	addTrace = NewParameter(
