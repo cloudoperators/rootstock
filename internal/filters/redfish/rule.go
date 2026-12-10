@@ -5,6 +5,7 @@ package redfish
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -83,6 +84,25 @@ func (r *Rule) Apply(raw []byte, route string, timestamp *time.Time, meta metric
 // dot-prefixed path selector.
 func isValue(s string) bool {
 	return !strings.HasPrefix(s, ".")
+}
+
+// validate checks that the rule can be applied: key and value must be set and
+// the type must be a known metric type. It catches broken filter definitions
+// at load time instead of on every scrape.
+func (r *Rule) validate() error {
+	if r.Key == "" {
+		return errors.New("key must not be empty")
+	}
+
+	if r.Value == "" {
+		return fmt.Errorf("value of rule %q must not be empty", r.Key)
+	}
+
+	if _, err := castType(r.Type); err != nil {
+		return fmt.Errorf("rule %q: %w", r.Key, err)
+	}
+
+	return nil
 }
 
 // castType maps a rule's textual type to the model metric type.

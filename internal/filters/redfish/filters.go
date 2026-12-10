@@ -150,8 +150,9 @@ type Rules map[string]map[metric.ID]Rule
 
 // buildFilterFile converts the raw, label-injected filter definition into the
 // metricID representation. It returns an error when the definition references an
-// unknown protocol, or when two rules within the same route share the same id
-// (i.e. the same (key, labels) combination).
+// unknown protocol, when a rule is invalid (see [Rule.validate]), or when two
+// rules within the same route share the same id (i.e. the same (key, labels)
+// combination).
 func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
 	res := filterFile[Rules]{Filters: make(filters[Rules], len(raw.Filters))}
 
@@ -169,6 +170,13 @@ func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
 				routeRules := make(map[metric.ID]Rule, len(rs))
 
 				for _, rule := range rs {
+					if err := rule.validate(); err != nil {
+						return filterFile[Rules]{}, fmt.Errorf(
+							"invalid rule within protocol %q manufacturer %q route %q: %w",
+							protocol, manufacturer, route, err,
+						)
+					}
+
 					rid := metric.GetID(rule.Key, rule.Labels)
 					if _, ok := routeRules[rid]; ok {
 						return filterFile[Rules]{}, fmt.Errorf(
