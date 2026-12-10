@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/pkg/log"
 )
 
@@ -22,12 +23,13 @@ type manager struct {
 	mu             sync.RWMutex
 	scrapeInterval time.Duration // how often each device should be scraped
 	workerCount    int
-	timeout        time.Duration                                                    // max time per scrape attempt
-	pollInterval   time.Duration                                                    // dispatcher scan frequency
-	scrapers       map[string]func(ctx context.Context, job ScrapeJob) (int, error) // maps protocol to scraper
-	logger         log.FullInterface
-	results        chan scrapeStatus // workers push outcomes, state updater reads from it
-	activeScrapes  int
+	timeout        time.Duration // max time per scrape attempt
+	pollInterval   time.Duration // dispatcher scan frequency
+	// scrapers maps protocol to scraper
+	scrapers      map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error)
+	logger        log.FullInterface
+	results       chan scrapeStatus // workers push outcomes, state updater reads from it
+	activeScrapes int
 }
 
 // NewManager creates a manager from the given device configs and starts managing scrapes.
@@ -39,17 +41,18 @@ func NewManager(
 	workerCount int,
 	timeout time.Duration,
 	pollInterval time.Duration,
-	scrapers map[string]func(ctx context.Context, job ScrapeJob) (int, error),
+	scrapers map[metric.Protocol]func(ctx context.Context, job *ScrapeJob) (int, error),
 	logger log.FullInterface,
 ) Manager {
 	devices := make(map[string]*device)
 
 	for _, cfg := range configs {
 		devices[cfg.IP] = &device{
-			ip:       cfg.IP,
-			username: username,
-			password: password,
-			protocol: cfg.Protocol,
+			ip:           cfg.IP,
+			username:     username,
+			password:     password,
+			protocol:     cfg.Protocol,
+			manufacturer: cfg.Manufacturer,
 		}
 	}
 
@@ -108,10 +111,11 @@ func (m *manager) getScrapeJobs() []*ScrapeJob {
 		if !d.currentlyScraped && time.Since(d.lastScraped) >= waitTime {
 			d.currentlyScraped = true
 			jobs = append(jobs, &ScrapeJob{
-				IP:       d.ip,
-				Username: d.username,
-				Password: d.password,
-				Protocol: d.protocol,
+				IP:           d.ip,
+				Username:     d.username,
+				Password:     d.password,
+				Protocol:     d.protocol,
+				Manufacturer: d.manufacturer,
 			})
 		}
 	}
@@ -176,7 +180,7 @@ func (m *manager) scrape(ctx context.Context, job *ScrapeJob) {
 	scrapeCtx, cancel := context.WithTimeout(ctx, m.timeout)
 	defer cancel()
 
-	statusCode, err := scraper(scrapeCtx, *job)
+	statusCode, err := scraper(scrapeCtx, job)
 
 	// send outcome to results channel for updateState to process
 	m.results <- scrapeStatus{
