@@ -164,3 +164,39 @@ func watchFilters(file string) error {
 		},
 	)
 }
+
+// registerFiltersWatch watches filters.yaml in the config folder and reloads
+// the filter rules on every change. A missing file is not fatal; an invalid
+// file at startup is.
+func registerFiltersWatch() {
+	file := filepath.Join(configFolder.Value(), filtersFile)
+	fatalOnError(watchFilters(file), fmt.Sprintf("failed to register file watch on %q", file))
+}
+
+// watchFilters loads the filter definition from file into the filters package
+// and keeps it in sync with the file content. If the file does not exist, a
+// warning is logged and no filter rules are loaded.
+func watchFilters(file string) error {
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		logger.Warn("filters file not found — no metric rules loaded", "file", file)
+
+		return nil
+	}
+
+	return InitFileConfig(
+		file,
+		func(content []byte) error {
+			if err := redfish.Update(content); err != nil {
+				return fmt.Errorf("failed to load filters file: %w", err)
+			}
+
+			if redfish.IsEmpty() {
+				logger.Warn("filters file parsed but contains no metric rules", "file", file)
+			}
+
+			logger.Info("filters loaded", "file", file)
+
+			return nil
+		},
+	)
+}

@@ -141,6 +141,12 @@ watched the same way and reloaded via `filters.Update` on change. A missing file
 only logs a warning; an invalid file at startup is fatal. The Helm chart renders
 it from the `filters` value into the `<release>-filters` ConfigMap.
 
+`filters.yaml` in the same config folder holds the metric filter definition
+(routes and rules per protocol and manufacturer, see `internal/filters`). It is
+watched the same way and reloaded via `filters.Update` on change. A missing file
+only logs a warning; an invalid file at startup is fatal. The Helm chart renders
+it from the `filters` value into the `<release>-filters` ConfigMap.
+
 ### Credentials format (`redfish_pdus.yaml`)
 
 ```yaml
