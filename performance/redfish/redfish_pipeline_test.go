@@ -19,50 +19,59 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TODO table test, set parallelism
 func BenchmarkRedfishPipeline(b *testing.B) {
-	// run the mock PDU http server exposing the Redfish collection, metadata and metrics routes
+	scenarios := []struct {
+		parallelism int
+	}{
+		{1}, {10}, {100}, {500}, {1000}, {5000},
+	}
+
+	const scrapeTimeout = 30 * time.Second
+
+	// Share a native in-memory HTTP server; this measures HTTP-to-cache work, not loopback TCP capacity.
+	// Performance tests would crash because the TCP overhead was too great to handle all the requests.
 	server := httptest.NewTestServer(b, RedfishServer())
-	server.Start() // Use loopback HTTP so the scraper's http.DefaultClient can reach this server.
 	defer server.Close()
+	scrape := redfish.NewScraper(redfish.WithHTTPClient(server.Client()))
 
-	const parallelism = 10 // TODO use parallelism scenario parameter
-
-	// initialize scrape rules
+	// initialize global scrape rules
 	err := filters.Update([]byte(rule))
 	assert.Nil(b, err, "Rule initialization error.")
 
-	// Match the manager's per-scrape timeout, using the benchmark's lifecycle as the parent.
-	const scrapeTimeout = 30 * time.Second
-	ctx := b.Context()
+	// set scrape job (collect a single metric from a PDU)
+	// includes:
+	// - collect PDU index from PDU
+	// - collect metric index from PDU selected from index
+	job := manager.ScrapeJob{
+		IP:           server.URL, // Include the scheme so the scraper uses HTTP for the mock server.
+		Username:     "",
+		Password:     "",
+		Protocol:     "redfish",
+		Manufacturer: "Panduit",
+	}
 
-	b.SetParallelism(parallelism)
-	b.ReportAllocs()
-	b.ResetTimer()
-	b.RunParallel(func(pb *testing.PB) {
-		// set scrape job (collect a single metric from a PDU)
-		// includes:
-		// - collect PDU index from PDU
-		// - collect metric index from PDU selected from index
-		sj := manager.ScrapeJob{
-			IP:           server.URL, // Include the scheme so the scraper uses HTTP for the mock server.
-			Username:     "",
-			Password:     "",
-			Protocol:     "redfish",
-			Manufacturer: "Panduit",
-		}
+	for _, scenario := range scenarios {
+		b.Run(fmt.Sprintf("parallelism=%d", scenario.parallelism), func(b *testing.B) {
+			ctx := b.Context()
+			b.SetParallelism(scenario.parallelism)
+			b.ReportAllocs()
+			b.ResetTimer()
 
-		for pb.Next() { // while there is another iteration to be done
-			scrapeCtx, cancel := context.WithTimeout(ctx, scrapeTimeout)
-			_, err := redfish.Scrape(scrapeCtx, sj)
-			cancel()
-			if err != nil {
-				b.Errorf("Redfish scrape failed: %v", err)
-				return
-			}
-		}
-	})
-	b.StopTimer()
+			// this is the benchmark's unit of work
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() { // while there is another iteration to be done
+					scrapeCtx, cancel := context.WithTimeout(ctx, scrapeTimeout)
+					_, err := scrape(scrapeCtx, job)
+					cancel()
+					if err != nil {
+						b.Errorf("Redfish scrape failed: %v", err)
+						return
+					}
+				}
+			})
+			b.StopTimer()
+		})
+	}
 }
 
 // Redfish resource routes and the fixtures that back them.

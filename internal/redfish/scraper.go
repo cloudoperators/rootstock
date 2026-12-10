@@ -17,12 +17,36 @@ import (
 	"github.com/cloudoperators/rootstock/internal/metric"
 )
 
-// Scrape implements the redfish scrape function and satisfies the manager scraper signature.
-//
-//	TODO:
-//	This is the most basic minimal viable implementation to enable the performance test implementation.
-//	Real implementation of the scraper is pending on another branch
-func Scrape(ctx context.Context, sj manager.ScrapeJob) (int, error) {
+// Option customizes a scraper created by NewScraper.
+type Option func(*scraperConfig)
+
+type scraperConfig struct {
+	client *http.Client
+}
+
+// WithHTTPClient overrides the HTTP client used to reach the targets.
+func WithHTTPClient(client *http.Client) Option {
+	return func(c *scraperConfig) { c.client = client }
+}
+
+// optionally set the http client used.
+// default is using a TCP stack.
+// reason: performance tests override it with an in-memory client-server pattern to avoid TCP overhead.
+func NewScraper(opts ...Option) func(context.Context, manager.ScrapeJob) (int, error) {
+	cfg := scraperConfig{client: http.DefaultClient}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
+	return func(ctx context.Context, sj manager.ScrapeJob) (int, error) {
+		return scrape(ctx, sj, cfg.client)
+	}
+}
+
+// TODO:
+// This is the most basic minimal viable implementation to enable the performance test implementation.
+// Real implementation of the scraper is pending on another branch
+func scrape(ctx context.Context, sj manager.ScrapeJob, client *http.Client) (int, error) {
 	c := metric.CACHE
 
 	address := sj.IP
@@ -36,7 +60,7 @@ func Scrape(ctx context.Context, sj manager.ScrapeJob) (int, error) {
 
 	// for each route in the scrape job
 	for _, r := range routes {
-		meta, err := fetchOneMeta(ctx, baseURL, sjProtocol, sj.Manufacturer)
+		meta, err := fetchOneMeta(ctx, client, baseURL, sjProtocol, sj.Manufacturer)
 		if err != nil {
 			return 1, fmt.Errorf("couldn't fetch metadata: %w", err)
 		}
@@ -48,7 +72,7 @@ func Scrape(ctx context.Context, sj manager.ScrapeJob) (int, error) {
 
 		// for each rule of each route in the scrape job
 		for _, rule := range rules {
-			jsonResult, err := fetchJSON(ctx, baseURL, r)
+			jsonResult, err := fetchJSON(ctx, client, baseURL, r)
 			if err != nil {
 				return 1, fmt.Errorf("couldn't fetch metrics from %q: %w", r, err)
 			}
@@ -70,6 +94,7 @@ func Scrape(ctx context.Context, sj manager.ScrapeJob) (int, error) {
 // TODO see `Scrape()` comment
 func fetchOneMeta(
 	ctx context.Context,
+	client *http.Client,
 	baseURL *url.URL,
 	protocol metric.Protocol,
 	manufacturer string,
@@ -79,7 +104,7 @@ func fetchOneMeta(
 		return nil, fmt.Errorf("get metadata route: %w", err)
 	}
 
-	jsonResult, err := fetchJSON(ctx, baseURL, metaRoute)
+	jsonResult, err := fetchJSON(ctx, client, baseURL, metaRoute)
 	if err != nil {
 		return nil, fmt.Errorf("fetch metadata from %q: %w", metaRoute, err)
 	}
@@ -93,7 +118,12 @@ func fetchOneMeta(
 }
 
 // TODO see `Scrape()` comment
-func fetchJSON(ctx context.Context, baseURL *url.URL, route string) (raw json.RawMessage, err error) {
+func fetchJSON(
+	ctx context.Context,
+	client *http.Client,
+	baseURL *url.URL,
+	route string,
+) (raw json.RawMessage, err error) {
 	// build request
 	requestURL := baseURL.JoinPath(route).String()
 	req, err := http.NewRequestWithContext(
@@ -106,7 +136,7 @@ func fetchJSON(ctx context.Context, baseURL *url.URL, route string) (raw json.Ra
 	}
 
 	// send request
-	res, err := http.DefaultClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't send request %q: %w", requestURL, err)
 	}
