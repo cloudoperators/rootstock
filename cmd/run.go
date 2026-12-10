@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/cloudoperators/rootstock/internal/communication/rest"
+	"github.com/cloudoperators/rootstock/internal/filters"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
 	"github.com/cloudoperators/rootstock/pkg/log"
 	v "github.com/cloudoperators/rootstock/pkg/version"
@@ -23,6 +25,9 @@ import (
 const (
 	//nolint:gosec // this is a credential file name, no sensitive information
 	redfishCredFile = "redfish_pdus.yaml"
+	// filterConfigFile is the metric filter definition mounted into the pod. It
+	// is watched for changes and reloaded at runtime.
+	filterConfigFile = "filter.yaml"
 )
 
 var (
@@ -65,6 +70,7 @@ func run() *cobra.Command {
 
 			shutdown.AddStopFunction(func() { server.Stop(shutdown.GetContext()) })
 
+			registerFilterWatch()
 			registerCredentialsWatchAndRunServer()
 
 			ctx := shutdown.GetContext()
@@ -93,6 +99,33 @@ var (
 	serverLock sync.Mutex
 	server     rest.Server
 )
+
+func registerFilterWatch() {
+	file := filepath.Join(configFolder.Value(), filterConfigFile)
+	err := InitFileConfig(
+		file,
+		func(content []byte) error {
+			if err := filters.Update(content); err != nil {
+				return fmt.Errorf("failed to update filter config: %w", err)
+			}
+
+			if filters.IsEmpty() {
+				logger.Warn("filter contains no rules — no PDU metrics will be produced", logKeyFile, file)
+			} else {
+				logger.Info("filter config registered", logKeyFile, file)
+			}
+
+			return nil
+		},
+	)
+
+	if errors.Is(err, os.ErrNotExist) {
+		logger.Warn("filter config file not found — no PDU metrics will be produced", logKeyFile, file)
+		return
+	}
+
+	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
+}
 
 func registerCredentialsWatchAndRunServer() {
 	file := filepath.Join(configFolder.Value(), redfishCredFile)

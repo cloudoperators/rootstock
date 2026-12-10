@@ -49,6 +49,38 @@ rootstock:
     existingSecret: ""
   config:
     folder: /config
+  # Metric filter definition. It is mounted into the pod as a read-only file at
+  # <config.folder>/filter.yaml and live-reloaded by rootstock when it changes.
+  # There are two mutually exclusive ways to supply it:
+  #
+  # 1. configFile: load the content from a file bundled with the chart (relative
+  #    to the chart root, e.g. "files/filter.yaml"). Recommended for large or
+  #    complex filter definitions.
+  #
+  # 2. config: provide the filter definition inline (default).
+  filter:
+    # configFile: "files/filter.yaml"
+    config:
+      filters:
+        redfish:
+          Panduit:
+            metadata: /redfish/v1/PowerEquipment/RackPDUs/#
+            rules:
+              /redfish/v1/PowerEquipment/RackPDUs/#/Metrics:
+                - key: power_watts
+                  value: .PowerWatts.Reading
+                  type: gauge
+                  help: "Total PDU power consumption in watts"
+                  labels:
+                    uri: ."@odata.id"
+                    id: .Id
+                - key: energy_kwh
+                  value: .EnergykWh.Reading
+                  type: counter
+                  help: "Total PDU energy consumption in kilowatt-hours"
+                  labels:
+                    uri: ."@odata.id"
+                    id: .Id
   port: 9220
   # Timeout for scraping upstream Redfish APIs. Maps to --scrape-timeout.
   scrape:

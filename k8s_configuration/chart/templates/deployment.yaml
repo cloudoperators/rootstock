@@ -60,6 +60,10 @@ spec:
               mountPath: {{ .Values.rootstock.config.folder }}/.rootstock.yaml
               subPath: .rootstock.yaml
               readOnly: true
+            - name: filter-config
+              mountPath: {{ .Values.rootstock.config.folder }}/filter.yaml
+              subPath: filter.yaml
+              readOnly: true
             - name: redfish-pdu-access
               mountPath: {{ .Values.rootstock.config.folder }}/redfish_pdus.yaml
               subPath: redfish_pdus.yaml
@@ -104,6 +108,13 @@ spec:
             items:
               - key: .rootstock.yaml
                 path: .rootstock.yaml
+        - name: filter-config
+          configMap:
+            name: {{ include "rootstock.fullname" . }}-filter-config
+            defaultMode: 0400
+            items:
+              - key: filter.yaml
+                path: filter.yaml
         - name: redfish-pdu-access
           secret:
             secretName: {{ .Values.rootstock.redfish.existingSecret | default (printf "%s-redfish" (include "rootstock.fullname" .)) }}
