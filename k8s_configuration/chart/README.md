@@ -63,6 +63,80 @@ For Greenhouse, prefer `rootstock.redfish.existingSecret` (pre-create the Secret
 in the namespace), or set `redfish.access` via `optionValues` if the Plugin
 operator supports map values.
 
+## Metric filters
+
+### Redfish
+
+The metric filter definition (which Redfish routes to scrape per protocol and
+manufacturer, and how responses become metrics) is set via the `filters` value.
+The chart renders it into the `<release>-filters` ConfigMap and mounts it as
+`<rootstock.config.folder>/filters.yaml`; rootstock watches the file and reloads
+the rules on change.
+
+The chart ships no rules (`filters.redfish: {}`); rootstock starts but logs a
+warning until rules are provided, e.g.:
+
+```yaml
+filters:
+  redfish:
+    Panduit:
+      metadata: /redfish/v1/PowerEquipment/RackPDUs/#
+      rules:
+        /redfish/v1/PowerEquipment/RackPDUs/#/Metrics:
+          - key: power_watts
+            value: .PowerWatts.Reading
+            type: gauge
+            help: "Total PDU power consumption in watts"
+            labels:
+              id: .Id
+```
+
+The manufacturer key (`Panduit`) must match the `manufacturer` parameter of a
+probe request.
+
+### SNMP
+
+The metric filter definition for SNMP has two parts: `remove` and `rename`. The
+`remove` part lists metrics and labels to drop; the `rename` part lists metric
+keys and label keys to rename.
+
+```yaml
+remove:
+  # Drop these metrics entirely, by their (pre-rename) key.
+  metrics:
+    - pduMonPduNumber
+    - pdu_identifier
+
+  # Drop these labels. A label under `all` is removed from every metric; a
+  # label under a metric key is removed only from that metric.
+  labels:
+    all:
+      - pduOutRS
+    breaker_circuit_id:
+      - breaker_circuit_id
+    pduName:
+      - pduName
+
+rename:
+  # Rename metric keys: old -> new. Applied last.
+  metrics:
+    breaker_circuit_id: pdu_breaker_info
+    pdu3PhkWhAgg: pdu_energy_kwh_total
+
+  # Rename label keys: old -> new. `all` applies to every metric; a metric key
+  # scopes the rename to that metric. Applied before metric-key renames, so the
+  # scoping key below is the ORIGINAL metric key.
+  labels:
+    all:
+      pduOutPduNumber: pdu
+      pduOutNumber: outlet
+    breaker_circuit_id:
+      pduP2BrCktMonPduNumber: pdu
+      pduP2BrCktMonBrCctNumber: breaker
+      pduP2BrCktMonBrCctPhases: phases
+      pduP2BrCktMonBrCctBreakerOutletMap: outlet_map
+```
+
 ## Values
 
 See [`values.yaml`](./values.yaml) for the full list. Key options:
@@ -73,6 +147,8 @@ See [`values.yaml`](./values.yaml) for the full list. Key options:
 | `image.tag`                        | `""` (chart version)               | Image tag.                                     |
 | `rootstock.redfish.existingSecret` | `""`                               | Pre-created Secret holding credentials.        |
 | `redfish.access`                   | `{pdu1: {username, password}}`     | Inline per-PDU credentials (renders a Secret). |
+| `filters`                          | `{redfish: {}}` (no rules)         | Metric filter definition (`filters.yaml`).     |
+| `filtersSnmp`                      | `{snmp: {}}` (no rules)            | SNMP translation layer (`snmp_filters.yaml`).  |
 | `rootstock.config.folder`          | `/config`                          | Mount dir for config and credentials.          |
 | `rootstock.port`                   | `9220`                             | Container port.                                |
 | `rootstock.log.level`              | `debug`                            | Log level (`debug`, `info`, `warn`, `error`).  |

@@ -116,3 +116,26 @@ the Helm release namespace (.Release.Namespace).
 {{- default .Release.Namespace .Values.namespace }}
 {{- end }}
 
+{{/*
+Render the filters.yaml content from .Values.filters (protocol -> manufacturer
+-> metadata route + rules per route).
+*/}}
+{{- define "rootstock.filters" -}}
+filters:
+{{- with .Values.filters }}
+{{- toYaml . | nindent 2 }}
+{{- else }} {}
+{{- end }}
+{{- end }}
+
+{{/*
+Render the snmp_filters.yaml content from .Values.filtersSnmp (protocol ->
+manufacturer -> metadata route + rules per route).
+*/}}
+{{- define "rootstock.snmp-filters" -}}
+filters:
+{{- with .Values.filtersSnmp }}
+{{- toYaml . | nindent 2 }}
+{{- else }} {}
+{{- end }}
+{{- end }}

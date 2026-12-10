@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -15,7 +16,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/cloudoperators/rootstock/internal/communication/rest"
+	"github.com/cloudoperators/rootstock/internal/filters"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
+	snmpfilters "github.com/cloudoperators/rootstock/internal/snmp_filters"
 	"github.com/cloudoperators/rootstock/pkg/log"
 	v "github.com/cloudoperators/rootstock/pkg/version"
 )
@@ -23,6 +26,10 @@ import (
 const (
 	//nolint:gosec // this is a credential file name, no sensitive information
 	redfishCredFile = "redfish_pdus.yaml"
+	// filtersFile holds the per-protocol/manufacturer routes and metric rules.
+	filtersFile = "filters.yaml"
+	// filtersSnmpFile holds the SNMP-specific routes and metric rules.
+	filtersSnmpFile = "snmp_filters.yaml"
 )
 
 var (
@@ -65,6 +72,8 @@ func run() *cobra.Command {
 
 			shutdown.AddStopFunction(func() { server.Stop(shutdown.GetContext()) })
 
+			registerFiltersWatch()
+			registerSnmpFiltersWatch()
 			registerCredentialsWatchAndRunServer()
 
 			ctx := shutdown.GetContext()
@@ -139,4 +148,76 @@ func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials)
 	)
 	l.Info("starting HTTP server", "port", port.Value())
 	server.ListenAndServe()
+}
+
+// registerFiltersWatch watches filters.yaml in the config folder and reloads
+// the filter rules on every change. A missing file is not fatal; an invalid
+// file at startup is.
+func registerFiltersWatch() {
+	file := filepath.Join(configFolder.Value(), filtersFile)
+	fatalOnError(watchFilters(file), fmt.Sprintf("failed to register file watch on %q", file))
+}
+
+// watchFilters loads the filter definition from file into the filters package
+// and keeps it in sync with the file content. If the file does not exist, a
+// warning is logged and no filter rules are loaded.
+func watchFilters(file string) error {
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		logger.Warn("filters file not found — no metric rules loaded", "file", file)
+
+		return nil
+	}
+
+	return InitFileConfig(
+		file,
+		func(content []byte) error {
+			if err := filters.Update(content); err != nil {
+				return fmt.Errorf("failed to load filters file: %w", err)
+			}
+
+			if filters.IsEmpty() {
+				logger.Warn("filters file parsed but contains no metric rules", "file", file)
+			}
+
+			logger.Info("filters loaded", "file", file)
+
+			return nil
+		},
+	)
+}
+
+// registerSnmpFiltersWatch watches snmp_filters.yaml in the config folder and
+// reloads the SNMP filter rules on every change. A missing file is not fatal;
+// an invalid file at startup is.
+func registerSnmpFiltersWatch() {
+	file := filepath.Join(configFolder.Value(), filtersSnmpFile)
+	fatalOnError(watchSnmpFilters(file), fmt.Sprintf("failed to register file watch on %q", file))
+}
+
+// watchSnmpFilters loads the SNMP filter definition from file into the
+// snmp_filters package and keeps it in sync with the file content. If the file
+// does not exist, a warning is logged and no SNMP filter rules are loaded.
+func watchSnmpFilters(file string) error {
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		logger.Warn("snmp filters file not found — no snmp metric rules loaded", "file", file)
+
+		return nil
+	}
+
+	return InitFileConfig(
+		file,
+		func(content []byte) error {
+			if err := snmpfilters.Update(content); err != nil {
+				return fmt.Errorf("failed to load snmp filters file: %w", err)
+			}
+
+			if snmpfilters.IsEmpty() {
+				logger.Warn("snmp filters file parsed but contains no metric rules", "file", file)
+			}
+
+			logger.Info("snmp filters loaded", "file", file)
+
+			return nil
+		},
+	)
 }

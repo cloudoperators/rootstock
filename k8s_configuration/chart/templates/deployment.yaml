@@ -64,6 +64,14 @@ spec:
               mountPath: {{ .Values.rootstock.config.folder }}/redfish_pdus.yaml
               subPath: redfish_pdus.yaml
               readOnly: true
+            - name: filters
+              mountPath: {{ .Values.rootstock.config.folder }}/filters.yaml
+              subPath: filters.yaml
+              readOnly: true
+            - name: filters-snmp
+              mountPath: {{ .Values.rootstock.config.folder }}/snmp_filters.yaml
+              subPath: snmp_filters.yaml
+              readOnly: true
         {{- if .Values.snmpExporter.enabled }}
         - name: snmp-exporter
           securityContext:
@@ -111,6 +119,20 @@ spec:
             items:
               - key: redfish_pdus.yaml
                 path: redfish_pdus.yaml
+        - name: filters
+          configMap:
+            name: {{ include "rootstock.fullname" . }}-filters
+            defaultMode: 0400
+            items:
+              - key: filters.yaml
+                path: filters.yaml
+        - name: filters-snmp
+          configMap:
+            name: {{ include "rootstock.fullname" . }}-snmp-filters
+            defaultMode: 0400
+            items:
+              - key: snmp_filters.yaml
+                path: snmp_filters.yaml
         {{- if .Values.snmpExporter.enabled }}
         - name: snmp-config
           configMap:
