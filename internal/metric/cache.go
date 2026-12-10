@@ -9,6 +9,8 @@ import (
 	"sync"
 )
 
+var CACHE = NewCache()
+
 // ErrMetricNotFound is returned when a cache lookup or delete targets a key
 // that is not present in the cache.
 var ErrMetricNotFound = "metric with key %q not found in cache"
