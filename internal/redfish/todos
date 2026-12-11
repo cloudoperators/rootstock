@@ -1,0 +1,5 @@
+remove files:
+  - client_integration_test.go
+  - client.go
+  - collector.go
+  - definition.go
