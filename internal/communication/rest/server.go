@@ -47,7 +47,11 @@ type Server interface {
 }
 
 func New(
-	port int, logger log.MinInterface, credentials map[string]PDUCredentials, scrapeTimeout time.Duration, snmpExporterURL string,
+	port int,
+	logger log.MinInterface,
+	credentials map[string]PDUCredentials,
+	scrapeTimeout time.Duration,
+	snmpExporterURL string,
 ) Server {
 	s := &server{
 		server: &http.Server{
@@ -208,7 +212,10 @@ func (s *server) probeHandler() http.HandlerFunc {
 
 func (s *server) proxyToSNMPExporter(w http.ResponseWriter, req *http.Request, target, module string) {
 	if s.snmpExporterURL == "" {
-		http.Error(w, "SNMP exporter URL not configured (set --snmp-exporter-url or SNMP_EXPORTER_URL)", http.StatusServiceUnavailable)
+		http.Error(w,
+			"SNMP exporter URL not configured (set --snmp-exporter-url or SNMP_EXPORTER_URL)",
+			http.StatusServiceUnavailable,
+		)
 		s.log.Warn("SNMP probe requested but snmp exporter URL not configured")
 
 		return
@@ -223,7 +230,7 @@ func (s *server) proxyToSNMPExporter(w http.ResponseWriter, req *http.Request, t
 	ctx, cancel := context.WithTimeout(req.Context(), s.scrapeTimeout)
 	defer cancel()
 
-	proxyReq, err := http.NewRequestWithContext(ctx, http.MethodGet, snmpURL, nil)
+	proxyReq, err := http.NewRequestWithContext(ctx, http.MethodGet, snmpURL, http.NoBody)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("failed to build SNMP proxy request: %v", err), http.StatusInternalServerError)
 		s.log.Error("failed to build SNMP proxy request", log.KeyError, err)
@@ -231,7 +238,6 @@ func (s *server) proxyToSNMPExporter(w http.ResponseWriter, req *http.Request, t
 		return
 	}
 
-	//nolint:gosec // internal ClusterIP call; no TLS required
 	resp, err := http.DefaultClient.Do(proxyReq)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("SNMP exporter request failed: %v", err), http.StatusBadGateway)
@@ -244,6 +250,7 @@ func (s *server) proxyToSNMPExporter(w http.ResponseWriter, req *http.Request, t
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
+
 	w.WriteHeader(resp.StatusCode)
 
 	if _, err := io.Copy(w, resp.Body); err != nil {
