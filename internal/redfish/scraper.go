@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/cloudoperators/rootstock/internal/filters"
+	"github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/manager"
 	"github.com/cloudoperators/rootstock/internal/metric"
 )
@@ -53,7 +53,7 @@ func scrape(ctx context.Context, sj *manager.ScrapeJob, client *http.Client) (in
 	baseURL, err := url.Parse(address)
 
 	sjProtocol := metric.Protocol(sj.Protocol)
-	routes, err := filters.GetRoutes(sjProtocol, sj.Manufacturer)
+	routes, err := redfish.GetRoutes(sjProtocol, sj.Manufacturer)
 	if err != nil {
 		return 1, fmt.Errorf("couldn't get routes from filters: %w", err)
 	}
@@ -65,7 +65,7 @@ func scrape(ctx context.Context, sj *manager.ScrapeJob, client *http.Client) (in
 			return 1, fmt.Errorf("couldn't fetch metadata: %w", err)
 		}
 
-		rules, err := filters.GetRulesByRoute(metric.Protocol(sj.Protocol), sj.Manufacturer, r)
+		rules, err := redfish.GetRulesByRoute(metric.Protocol(sj.Protocol), sj.Manufacturer, r)
 		if err != nil {
 			return 1, fmt.Errorf("couldn't get rule from route: %w", err)
 		}
@@ -99,7 +99,7 @@ func fetchOneMeta(
 	protocol metric.Protocol,
 	manufacturer string,
 ) (metric.Metadata, error) {
-	metaRoute, err := filters.GetMetaRoute(protocol, manufacturer)
+	metaRoute, err := redfish.GetMetaRoute(protocol, manufacturer)
 	if err != nil {
 		return nil, fmt.Errorf("get metadata route: %w", err)
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+// SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 // SPDX-License-Identifier: Apache-2.0
 
 package redfish_test
@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudoperators/rootstock/internal/filters"
+	redfishfilters "github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/manager"
 	"github.com/cloudoperators/rootstock/internal/redfish"
 	"github.com/cloudoperators/rootstock/performance/internal/pdumock"
@@ -37,7 +37,7 @@ func BenchmarkRedfishPipeline(b *testing.B) {
 	}
 
 	// initialize global scrape rules
-	err := filters.Update([]byte(rule))
+	err := redfishfilters.Update([]byte(rule))
 	assert.Nil(b, err, "Rule initialization error.")
 
 	for _, scenario := range scenarios {
