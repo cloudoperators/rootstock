@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 SPDX-License-Identifier: Apache-2.0
 -->
 
@@ -63,24 +63,53 @@ For Greenhouse, prefer `rootstock.redfish.existingSecret` (pre-create the Secret
 in the namespace), or set `redfish.access` via `optionValues` if the Plugin
 operator supports map values.
 
+## Metric filters
+
+The metric filter definition (which Redfish routes to scrape per protocol and
+manufacturer, and how responses become metrics) is set via the `filters` value.
+The chart renders it into the `<release>-filters` ConfigMap and mounts it as
+`<rootstock.config.folder>/filters.yaml`; rootstock watches the file and reloads
+the rules on change.
+
+The chart ships no rules (`filters.redfish: {}`); rootstock starts but logs a
+warning until rules are provided, e.g.:
+
+```yaml
+filters:
+  redfish:
+    Panduit:
+      metadata: /redfish/v1/PowerEquipment/RackPDUs/#
+      rules:
+        /redfish/v1/PowerEquipment/RackPDUs/#/Metrics:
+          - key: power_watts
+            value: .PowerWatts.Reading
+            type: gauge
+            help: "Total PDU power consumption in watts"
+            labels:
+              id: .Id
+```
+
+The manufacturer key (`Panduit`) must match the `manufacturer` parameter of a
+probe request.
+
 ## Values
 
 See [`values.yaml`](./values.yaml) for the full list. Key options:
 
-| Key                                | Default                            | Description                                        |
-| ---------------------------------- | ---------------------------------- | -------------------------------------------------- |
-| `image.repository`                 | `ghcr.io/cloudoperators/rootstock` | Image repository.                                  |
-| `image.tag`                        | `""` (chart version)               | Image tag.                                         |
-| `rootstock.redfish.existingSecret` | `""`                               | Pre-created Secret holding credentials.            |
-| `redfish.access`                   | `{pdu1: {username, password}}`     | Inline per-PDU credentials (renders a Secret).     |
-| `rootstock.config.folder`          | `/config`                          | Mount dir for config and credentials.              |
-| `rootstock.port`                   | `9220`                             | Container port.                                    |
-| `rootstock.log.level`              | `debug`                            | Log level (`debug`, `info`, `warn`, `error`).      |
-| `rootstock.scrape.timeout`         | `30s`                              | Upstream Redfish scrape timeout.                   |
-| `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                                  |
-| `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.       |
-| `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter as a separate deployment. |
-| `snmpExporter.replicaCount`        | `1`                                | Number of SNMP exporter replicas.                  |
+| Key                                | Default                            | Description                                    |
+| ---------------------------------- | ---------------------------------- | ---------------------------------------------- |
+| `image.repository`                 | `ghcr.io/cloudoperators/rootstock` | Image repository.                              |
+| `image.tag`                        | `""` (chart version)               | Image tag.                                     |
+| `rootstock.redfish.existingSecret` | `""`                               | Pre-created Secret holding credentials.        |
+| `redfish.access`                   | `{pdu1: {username, password}}`     | Inline per-PDU credentials (renders a Secret). |
+| `filters`                          | `{redfish: {}}` (no rules)         | Metric filter definition (`filters.yaml`).     |
+| `rootstock.config.folder`          | `/config`                          | Mount dir for config and credentials.          |
+| `rootstock.port`                   | `9220`                             | Container port.                                |
+| `rootstock.log.level`              | `debug`                            | Log level (`debug`, `info`, `warn`, `error`).  |
+| `rootstock.scrape.timeout`         | `30s`                              | Upstream Redfish scrape timeout.               |
+| `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                              |
+| `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.   |
+| `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter sidecar.              |
 
 ## Endpoints
 
@@ -101,8 +130,8 @@ kubectl port-forward -n rootstock svc/rootstock-snmp-exporter 9116:9116
 curl "http://localhost:9116/snmp?target=192.168.1.1&module=if_mib"
 ```
 
-The exporter loads its config from two files passed via separate
-`--config.file` flags (snmp_exporter merges them):
+The exporter loads its config from two files passed via separate `--config.file`
+flags (snmp_exporter merges them):
 
 - **`modules`** — defined inline under `snmpExporter.config` in `values.yaml`
   (non-sensitive OID/metric definitions), rendered into the `snmp-config`

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+# SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 # SPDX-License-Identifier: Apache-2.0
 #
 # Local test suite for hack/update_changelog.sh.
@@ -434,7 +434,7 @@ test_entries_grouped_by_date_within_type() {
   debug_dump "$out"
 
   # Entry lines must not carry the old "(date - type)" prefix.
-  assert_not_contains "$out" "(02-06-2024 - " "old (date - type) prefix removed from entries"
+  assert_not_contains "$out" "(02-06-2026 - " "old (date - type) prefix removed from entries"
 
   # The date is the outermost list item (- dd-mm-yyyy); commits nest under it
   # as an indented sublist (two-space "  - "). Check both forms are present.
@@ -453,14 +453,14 @@ test_entries_grouped_by_date_within_type() {
   assert_eq "$dates" "02-06-2024|03-06-2024|" \
     "date list items appear in chronological order within the type section"
 
-  # Entries are appended under their date: #601 and #602 under 02-06-2024 (in
+  # Entries are appended under their date: #601 and #602 under 02-06-2026 (in
   # commit order), #603 under 03-06-2024. Scope to the 1.1.0 section so the
   # baseline release's date item is excluded.
   local order
   order="$(printf '%s\n' "$out" \
     | awk '/^## 1\.1\.0$/{v=1} /^## 1\.0\.0$/{v=0} v' \
     | grep -oE '(^- [0-9-]+)|\[#60[123]\]' | tr '\n' ' ')"
-  assert_eq "$order" "- 02-06-2024 [#601] [#602] - 03-06-2024 [#603] " \
+  assert_eq "$order" "- 02-06-2026 [#601] [#602] - 03-06-2026 [#603] " \
     "entries appended under their date list item in commit order"
 }
 

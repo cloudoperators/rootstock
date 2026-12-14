@@ -1,5 +1,5 @@
 {{/*
-SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 SPDX-License-Identifier: Apache-2.0
 */}}
 
@@ -116,3 +116,14 @@ the Helm release namespace (.Release.Namespace).
 {{- default .Release.Namespace .Values.namespace }}
 {{- end }}
 
+{{/*
+Render the filters.yaml content from .Values.filters (protocol -> manufacturer
+-> metadata route + rules per route).
+*/}}
+{{- define "rootstock.filters" -}}
+filters:
+{{- with .Values.filters }}
+{{- toYaml . | nindent 2 }}
+{{- else }} {}
+{{- end }}
+{{- end }}

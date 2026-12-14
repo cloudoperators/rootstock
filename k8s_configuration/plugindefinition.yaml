@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+# SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # Greenhouse PluginDefinition for rootstock.
@@ -41,6 +41,13 @@ spec:
       type: string
       required: false
       default: IfNotPresent
+    - name: filters
+      displayName: Metric filters
+      description: >-
+        Metric filter definition (routes and rules per protocol and
+        manufacturer), rendered as filters.yaml. Empty by default.
+      type: map
+      required: false
     - name: serviceMonitor.enabled
       displayName: Enable ServiceMonitor
       description: Create a Prometheus Operator ServiceMonitor for /metrics.
