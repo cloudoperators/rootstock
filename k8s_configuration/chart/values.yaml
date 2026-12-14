@@ -164,12 +164,27 @@ snmpExporter:
   # Enable/disable the SNMP exporter deployment
   enabled: true
 
-  # Name of the Secret holding the SNMP 'auths' section (key: auths.yaml).
-  # Created out-of-band (e.g. by hack/greenhouse/plugin_control.sh from
-  # tmp/files/snmp.yaml), mirroring how the Redfish credentials Secret is handled,
-  # so credentials stay out of the chart and git. Defaults to
-  # "<release>-snmp-auth" when unset.
-  authSecretName: ""
+  # The SNMP 'auths' section (credentials) is ALWAYS consumed from a mounted
+  # Secret file (key: auths.yaml). Mirroring the Redfish credentials, there are
+  # two mutually exclusive ways to supply it:
+  #
+  # 1. existingSecret: reference a pre-created, externally-managed Kubernetes
+  #    Secret (e.g. created by hack/greenhouse/plugin_control.sh from
+  #    .snmpExporter.auths in its --values file). The secret content must have
+  #    the format
+  #
+  #     auths.yaml: |
+  #       auths:
+  #         public_v2:
+  #           community: public
+  #           version: 2
+  #
+  # 2. auths: provide the 'auths' map inline and let the chart render the
+  #    "<release>-snmp-auth" Secret. Used for self-contained / local deployments.
+  #
+  # When existingSecret is set, auths is ignored.
+  existingSecret: ""
+  auths: {public_v2: {community: public, version: 2}}
 
   # Number of replicas for the SNMP exporter deployment
   replicaCount: 1
@@ -223,7 +238,7 @@ snmpExporter:
   # SNMP exporter module definitions (the 'modules' section of the snmp_exporter
   # config). Rendered into the snmp-config ConfigMap as modules.yaml. These are
   # non-sensitive OID/metric definitions. The credential-bearing 'auths' section
-  # lives in a separate Secret (see authSecretName); the exporter is passed both
+  # lives in a separate Secret (see existingSecret / auths); the exporter is passed both
   # files via repeated --config.file flags and merges them.
   # See: https://github.com/prometheus/snmp_exporter/tree/main/generator
   config:

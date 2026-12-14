@@ -80,8 +80,11 @@ spec:
             defaultMode: 0400
         - name: snmp-auth
           secret:
-            secretName: {{ .Values.snmpExporter.authSecretName | default (printf "%s-snmp-auth" (include "rootstock.fullname" .)) }}
+            secretName: {{ .Values.snmpExporter.existingSecret | default (printf "%s-snmp-auth" (include "rootstock.fullname" .)) }}
             defaultMode: 0400
+            items:
+              - key: auths.yaml
+                path: auths.yaml
 
       {{- with .Values.snmpExporter.nodeSelector }}
       nodeSelector:

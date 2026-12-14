@@ -62,6 +62,20 @@ spec:
       type: bool
       required: false
       default: false
+    - name: snmpExporter.existingSecret
+      displayName: SNMP Exporter auth Secret
+      description: >-
+        Name of a pre-created Secret holding the SNMP exporter 'auths' section
+        (key auths.yaml). When empty, the chart renders one from snmpExporter.auths.
+      type: string
+      required: false
+    - name: snmpExporter.auths
+      displayName: SNMP Exporter auths
+      description: >-
+        SNMP exporter 'auths' map (credentials). Rendered by the chart into the
+        <release>-snmp-auth Secret when snmpExporter.existingSecret is empty.
+      type: map
+      required: false
     - name: snmpExporter.replicaCount
       displayName: SNMP Exporter replica count
       description: Number of replicas for the SNMP exporter deployment.
