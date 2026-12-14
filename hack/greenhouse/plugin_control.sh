@@ -8,15 +8,16 @@
 #
 # Commands:
 #   create   preflight → helm package+push → apply PluginDefinition and assert
-#            READY=True. --with-plugin also loads the image, creates the Redfish
-#            Secret, applies the Plugin, and starts the deployment.
+#            READY=True. --with-plugin also loads the image, pre-creates the
+#            Redfish and SNMP auth Secrets, applies the Plugin, and starts the
+#            deployment.
 #   delete   remove all resources that `create` added/updated (Plugin,
 #            PluginDefinition, and the Flux HelmChart cache on the admin cluster,
-#            plus the Redfish Secret on the greenhouse-remote cluster's rootstock
-#            namespace).
+#            plus the Redfish and SNMP auth Secrets on the greenhouse-remote
+#            cluster's rootstock namespace).
 #
 # Environment (all also settable via --flag; see --help):
-#   SNMP_CONFIG_FILE, VERSION, READY_TIMEOUT, POLL_INTERVAL,
+#   VERSION, READY_TIMEOUT, POLL_INTERVAL,
 #   BUILD_PLATFORM, VALUES_FILE, DEBUG
 # Committed plugindefinition.yaml is NEVER mutated; all rewrites happen on temp copies.
 set -euo pipefail
@@ -46,6 +47,12 @@ remote_context="kind-${remote_cluster}"
 
 demo_org="demo"                       # greenhouse organisation
 
+# Plugin release namespace on the remote cluster and the pre-created credential
+# Secrets living there (referenced by the Plugin via the *.existingSecret values).
+release_ns="rootstock"
+redfish_secret="rootstock-redfish"
+snmp_auth_secret="rootstock-snmp-auth"
+
 registry_host="localhost:5000"        # local registry (zot) from Greenhouse's hack/registry/setup.sh.
 registry_in_cluster="registry:5000"   # host-visible (helm push); registry_in_cluster: in-cluster (Flux).
 # OCI sub-path the chart is pushed under (sans oci://). Must match hack/helm_release.sh,
@@ -61,7 +68,9 @@ chart_values="${chart_dir}/values.yaml"
 plugin_def="${rootstock_root}/k8s_configuration/plugindefinition.yaml"
 greenhouse_test_dir="${rootstock_root}/k8s_configuration/greenhouse-test"
 workdir="${rootstock_root}/tmp/greenhouse/verify"
-# Local values file supplying the per-PDU Redfish access map (.redfish.access).
+# Local values file supplying the per-PDU Redfish access map (.redfish.access)
+# and, optionally, the SNMP exporter auths map (.snmpExporter.auths; falls back
+# to the chart default when absent).
 VALUES_FILE="${VALUES_FILE:-${rootstock_root}/tmp/local_values.yaml}"
 
 
@@ -88,9 +97,8 @@ main() {
     # Lowercase ${USER} so a mixed-case login (e.g. "I503834") is still valid.
     local user_lc
     user_lc="$(printf '%s' "${USER}" | tr '[:upper:]' '[:lower:]')"
-    SNMP_CONFIG_FILE="${SNMP_CONFIG_FILE:-tmp/files/snmp.yml}"
     VERSION="${VERSION:-0.0.0-dev-${user_lc}}"
-    READY_TIMEOUT="${READY_TIMEOUT:-30}"
+    READY_TIMEOUT="${READY_TIMEOUT:-60}"
     POLL_INTERVAL="${POLL_INTERVAL:-5}"
     BUILD_PLATFORM="${BUILD_PLATFORM:-linux/arm64}"
     DEBUG="${DEBUG:-false}"
@@ -143,7 +151,8 @@ delete() {
     # The Redfish Secret lives on the remote cluster (rootstock ns); everything
     # else lives on the admin cluster in the org namespace.
     delete_resource "$admin_context" plugin rootstock "$demo_org"
-    delete_resource "$remote_context" secret rootstock-redfish rootstock
+    delete_resource "$remote_context" secret "$redfish_secret" "$release_ns"
+    delete_resource "$remote_context" secret "$snmp_auth_secret" "$release_ns"
     delete_resource "$admin_context" plugindefinition rootstock "$demo_org"
     delete_resource "$admin_context" helmchart "rootstock-${chart_version}" "$demo_org"
 
@@ -171,30 +180,33 @@ Usage: $(basename "$0") <create|delete> [OPTIONS] [-h|--help]
 Commands:
   create          Package + push the chart, apply the PluginDefinition and
                   assert READY=True. With --with-plugin, also load the image,
-                  create the Redfish Secret, apply the Plugin and assert it is
-                  Ready, deploy the bundled DMTF Redfish mockup.
+                  pre-create the Redfish and SNMP auth Secrets, apply the
+                  Plugin and assert it is Ready, deploy the bundled DMTF
+                  Redfish mockup.
   delete          Remove all resources create added/updated: the Plugin, the
                   PluginDefinition, and the Flux HelmChart cache (in the
                   ${demo_org} namespace on the admin cluster), plus the Redfish
-                  Secret (rootstock namespace on the remote cluster).
+                  and SNMP auth Secrets (rootstock namespace on the remote
+                  cluster).
 
 Options:
   --with-plugin                 (create only) Run the full E2E described above.
-  --snmp-config-file FILE       SNMP config file path relative to chart dir
-                                (env: SNMP_CONFIG_FILE, default: tmp/files/snmp.yml)
   --version VERSION             version used for both the rootstock image tag
                                 (ghcr.io/cloudoperators/rootstock:VERSION) and
                                 the deployed Helm chart version; must be valid
                                 SemVer (Helm requirement)
                                 (env: VERSION, default: 0.0.0-dev-\$USER)
   --ready-timeout SECONDS       timeout waiting for resources to become Ready
-                                (env: READY_TIMEOUT, default: 30)
+                                (env: READY_TIMEOUT, default: 60)
   --poll-interval SECONDS       polling interval for Ready checks
                                 (env: POLL_INTERVAL, default: 5)
   --build-platform PLATFORM     target platform for OCI image re-publishing
                                 (env: BUILD_PLATFORM, default: linux/arm64)
   --values FILE                 values file supplying the per-PDU Redfish access
                                 map (.redfish.access) used for the Redfish Secret
+                                and the SNMP exporter auths map
+                                (.snmpExporter.auths, falls back to the chart
+                                default) used for the rootstock-snmp-auth Secret
                                 (env: VALUES_FILE, default: tmp/local_values.yaml)
   --debug                       Verbose debug logging (env: DEBUG, default: false)
   -h, --help                    Show this help.
@@ -208,7 +220,6 @@ parse_args() {
                 [[ -n "$COMMAND" ]] && { usage; die "multiple commands given: ${COMMAND}, $1"; }
                 COMMAND="$1" ;;
             --with-plugin)       WITH_PLUGIN=true ;;
-            --snmp-config-file)  SNMP_CONFIG_FILE="$2"; shift ;;
             --version)           VERSION="$2"; shift ;;
             --ready-timeout)     READY_TIMEOUT="$2"; shift ;;
             --poll-interval)     POLL_INTERVAL="$2"; shift ;;
@@ -240,7 +251,7 @@ preflight() {
     [[ -d "$chart_dir" ]] || die "rootstock chart not found at ${chart_dir}"
     [[ -f "$plugin_def" ]] || die "plugindefinition.yaml not found at ${plugin_def}"
     _exec "docker inspect registry >/dev/null 2>&1" \
-        || die "local registry container not running; run setup_greenhouse.sh first"
+        || die "local registry container not running; run \"make greenhouse-create\" first"
     log_info "all tools present and docker daemon reachable"
 }
 
@@ -250,10 +261,6 @@ preflight() {
 publish_chart() {
     local oci_target="oci://${registry_host}/${registry_chart_repo}"
     log_info "Phase 1: package + push rootstock chart via 'make helm-release' to ${oci_target}"
-
-    # Confirm the registry container exists (started by setup_greenhouse.sh).
-    _exec "docker inspect registry >/dev/null 2>&1" \
-        || die "local registry container not running; run setup_greenhouse.sh first"
 
     local pkgdir="${workdir}/chart"
     _exec mkdir -p "$pkgdir"
@@ -286,6 +293,47 @@ publish_chart() {
             delete helmchart "rootstock-${chart_version}" >/dev/null 2>&1 || true
         log_info "invalidated stale Flux HelmChart cache (rootstock-${chart_version})"
     fi
+}
+
+# Force the Greenhouse-managed HelmRelease to reconcile the freshly-pushed chart.
+#
+# The dev chart version is a fixed string, so re-pushing new content under the
+# same version leaves the HelmRelease's desired state unchanged: Flux sees
+# "nothing to do" and keeps the previously deployed artifact, even though the
+# HelmChart was just re-pulled. Worse, a prior failed install can leave the
+# release "Stalled" (RetriesExceeded), so it never retries on its own.
+#
+# This clears that state and forces a fresh apply: suspend/resume resets the
+# retry counter, and the reconcile/force annotations make Flux re-run the
+# upgrade against the new chart content. Greenhouse owns the HelmRelease, so it
+# is addressed by the Plugin name in the org namespace.
+force_helmrelease_rollout() {
+    local hr="rootstock"
+    # Greenhouse creates the HelmRelease asynchronously after the Plugin is
+    # applied; wait briefly for it to appear before forcing a reconcile.
+    local deadline=$(( $(date +%s) + 60 ))
+    while (( $(date +%s) < deadline )); do
+        kubectl --context "$admin_context" -n "$demo_org" \
+            get helmrelease "$hr" >/dev/null 2>&1 && break
+        sleep 2
+    done
+    if ! kubectl --context "$admin_context" -n "$demo_org" \
+            get helmrelease "$hr" >/dev/null 2>&1; then
+        log_warn "HelmRelease ${hr} did not appear within 60s; skipping forced rollout"
+        return 0
+    fi
+    log_info "forcing HelmRelease ${hr} to reconcile the freshly-pushed chart"
+    # Clear any Stalled/RetriesExceeded state so Flux is willing to retry.
+    _exec "kubectl --context '$admin_context' -n '$demo_org' patch helmrelease '$hr' \
+        --type=merge -p '{\"spec\":{\"suspend\":true}}' >/dev/null"
+    _exec "kubectl --context '$admin_context' -n '$demo_org' patch helmrelease '$hr' \
+        --type=merge -p '{\"spec\":{\"suspend\":false}}' >/dev/null"
+    # Request an immediate, forced reconcile of the current revision.
+    local now
+    now="$(date +%s)"
+    _exec "kubectl --context '$admin_context' -n '$demo_org' annotate helmrelease '$hr' \
+        'reconcile.fluxcd.io/requestedAt=${now}' 'reconcile.fluxcd.io/forceAt=${now}' \
+        --overwrite >/dev/null"
 }
 
 # =============================================================================
@@ -426,6 +474,78 @@ push_local_image_oci() {
 }
 
 # =============================================================================
+# Credential Secrets, pre-created in ${release_ns} on the remote cluster.
+#
+# Every Secret follows the same steps:
+#   1. resolve the values file that provides the content (resolve_values_source)
+#   2. render the content from it with yq
+#   3. idempotently apply it under the key the chart mounts (apply_secret)
+# =============================================================================
+create_credential_secrets() {
+    [[ -f "${VALUES_FILE}" ]] || die "values file not found: ${VALUES_FILE}"
+    ensure_namespace "$remote_context" "$release_ns"
+    create_redfish_secret
+    create_snmp_auth_secret
+}
+
+# Per-PDU Redfish access map from .redfish.access (no default; required).
+create_redfish_secret() {
+    local source content
+    resolve_values_source source '.redfish.access' "${VALUES_FILE}"
+    _exec_output content yq -o yaml '.redfish.access | ... style=""' "$source"
+    apply_secret "$redfish_secret" redfish_pdus.yaml "$content"
+    log_info "Secret ${redfish_secret} uses .redfish.access from ${source}"
+}
+
+# SNMP exporter auths from .snmpExporter.auths, falling back to the chart
+# default. Stored as a complete snmp_exporter config document (top-level
+# 'auths' section).
+create_snmp_auth_secret() {
+    local source content
+    resolve_values_source source '.snmpExporter.auths' "${VALUES_FILE}" "${chart_values}"
+    _exec_output content yq -o yaml '{"auths": .snmpExporter.auths} | ... style=""' "$source"
+    apply_secret "$snmp_auth_secret" auths.yaml "$content"
+    log_info "Secret ${snmp_auth_secret} uses .snmpExporter.auths from ${source}"
+}
+
+# resolve_values_source <var> <yq-path> <file>...
+# Assigns to <var> the first file in which <yq-path> is non-empty; dies if none.
+resolve_values_source() {
+    local var="$1" path="$2" file count
+    shift 2
+    for file in "$@"; do
+        _exec_output count yq "${path} // {} | length" "$file"
+        if [[ "$count" != "0" ]]; then
+            printf -v "$var" '%s' "$file"
+            return 0
+        fi
+        log_info "${path} not set in ${file}"
+    done
+    die "${path} is empty in: $*"
+}
+
+# ensure_namespace <context> <namespace>
+ensure_namespace() {
+    local context="$1" ns="$2"
+    log_info "ensuring namespace '${ns}' on ${context}"
+    _exec "kubectl --context '${context}' create namespace '${ns}' \
+        --dry-run=client -o yaml | kubectl --context '${context}' apply -f -"
+}
+
+# apply_secret <name> <key> <content>
+# Creates or updates the generic Secret <name> in ${release_ns} on the remote
+# cluster with a single <key>. The (multi-line, possibly quote-containing)
+# content is exported via the environment rather than interpolated into the
+# bash -c command string.
+apply_secret() {
+    local name="$1" key="$2"
+    SECRET_CONTENT="$3" _exec "kubectl --context '${remote_context}' -n '${release_ns}' \
+        create secret generic '${name}' --from-literal='${key}'=\"\$SECRET_CONTENT\" \
+        --dry-run=client -o yaml | kubectl --context '${remote_context}' apply -f -"
+    log_info "applied Secret ${name} (key ${key}) in ns ${release_ns} on ${remote_context}"
+}
+
+# =============================================================================
 # Phase 3: optional full Plugin E2E (--with-plugin)
 # =============================================================================
 run_plugin_e2e() {
@@ -476,44 +596,31 @@ run_plugin_e2e() {
         elapsed=$(( elapsed + 5 ))
     done
 
-    # 3. Redfish Secret in the org namespace (Greenhouse resolves valueFrom.secret there).
-    # The per-PDU access map is sourced from .redfish.access in the local values file
-    # and stored under the redfish_pdus.yaml key the chart/pod expects.
-    [[ -f "${VALUES_FILE}" ]] || die "values file not found: ${VALUES_FILE}"
-    local redfish_access
-    _exec_output redfish_access yq -o yaml '.redfish.access' "${VALUES_FILE}"
-    [[ -n "$redfish_access" && "$redfish_access" != "null" ]] \
-        || die ".redfish.access is empty in ${VALUES_FILE}"
-    # Ensure the target namespace exists before creating the Secret.
-    log_info "ensuring namespace 'rootstock' on ${remote_context}"
-    _exec "kubectl --context '$remote_context' create namespace 'rootstock' \
-        --dry-run=client -o yaml | kubectl --context '$remote_context' apply -f -"
-    # Export the (multi-line, possibly quote-containing) value so the bash -c
-    # command inherits it from the environment rather than interpolating it into
-    # the command string.
-    REDFISH_ACCESS="$redfish_access" \
-        _exec "kubectl --context '$remote_context' -n 'rootstock' create secret generic rootstock-redfish \
-        --from-literal=redfish_pdus.yaml=\"\$REDFISH_ACCESS\" \
-        --dry-run=client -o yaml | kubectl --context '$remote_context' apply -f -"
-    log_info "created Secret rootstock-redfish in ns ${demo_org} from .redfish.access (${VALUES_FILE})"
+    # 3. Pre-create the credential Secrets in the release namespace.
+    create_credential_secrets
 
     # 4. Apply the Plugin on a temp copy. Normalize to the pinned Greenhouse CRD schema
     # (spec.pluginDefinitionRef, drop legacy spec.pluginDefinition/disabled), repoint
-    # image.repository/tag at the local registry, and flip pullPolicy to IfNotPresent.
+    # image.repository/tag at the local registry, and set pullPolicy to Always: the dev
+    # tag (${VERSION}) is mutable and re-pushed on every run, so IfNotPresent would keep
+    # running whatever image the node cached first.
+    # Both credential Secrets are pre-created above and referenced via existingSecret.
     local plugin="${workdir}/plugin.yaml"
     _exec cp "${greenhouse_test_dir}/plugin.yaml" "$plugin"
     _exec yq -i "
       .metadata.namespace = \"${demo_org}\" |
       .spec.clusterName = \"${remote_context}\" |
+      .spec.releaseNamespace = \"${release_ns}\" |
       .spec.pluginDefinitionRef = {\"kind\": \"PluginDefinition\", \"name\": \"rootstock\"} |
       del(.spec.pluginDefinition) |
       del(.spec.disabled) |
-      (.spec.optionValues[] | select(.name == \"image.pullPolicy\").value) = \"IfNotPresent\" |
+      (.spec.optionValues[] | select(.name == \"image.pullPolicy\").value) = \"Always\" |
       (.spec.optionValues[] | select(.name == \"image.repository\").value) = \"${zot_reg_rootstock_image%:*}\" |
       (.spec.optionValues[] | select(.name == \"image.tag\").value) = \"${zot_reg_rootstock_image##*:}\" |
+      (.spec.optionValues[] | select(.name == \"rootstock.redfish.existingSecret\").value) = \"${redfish_secret}\" |
       .spec.optionValues += [
         {\"name\": \"snmpExporter.enabled\", \"value\": true},
-        {\"name\": \"snmpExporter.configFile\", \"value\": \"${SNMP_CONFIG_FILE}\"},
+        {\"name\": \"snmpExporter.existingSecret\", \"value\": \"${snmp_auth_secret}\"},
         {\"name\": \"snmpExporter.image.repository\", \"value\": \"${zot_reg_snmp_exp_image%:*}\"},
         {\"name\": \"snmpExporter.image.tag\", \"value\": \"${zot_reg_snmp_exp_image##*:}\"},
         {\"name\": \"testConnection.image.repository\", \"value\": \"${zot_reg_curl_image%:*}\"},
@@ -523,15 +630,35 @@ run_plugin_e2e() {
     _exec kubectl --context "$admin_context" apply -f "$plugin"
     log_info "applied Plugin 'rootstock' (cluster=${remote_context}, ns=${demo_org})"
 
+    # The Plugin apply creates/updates the HelmRelease, but with an unchanged dev
+    # chart version Flux will not roll out the freshly-pushed content on its own.
+    # Force a reconcile so this run actually deploys the chart it just built.
+    force_helmrelease_rollout
+
     if wait_ready plugin rootstock "$demo_org"; then
         log_info "Plugin rootstock is READY=True"
     else
         die "Plugin rootstock did not become READY within ${READY_TIMEOUT}s"
     fi
 
-    # 4. Skip probe check (no mockup deployment)
+    # 5. Re-pull the freshly-pushed image under the unchanged dev tag.
+    restart_rootstock_deployment
+
+    # 6. Skip probe check (no mockup deployment)
     log_info "Skipping probe check (no Redfish target configured)"
     log_info "Plugin deployed successfully"
+}
+
+# Restart the rootstock Deployment in the remote cluster so pullPolicy=Always
+# actually re-pulls the image. With an unchanged dev tag the Helm upgrade renders
+# an identical pod template, so no new pod would be created on its own.
+restart_rootstock_deployment() {
+    local deploy="deployment/rootstock"
+    log_info "restarting ${deploy} in ${remote_context}/${release_ns} to pull the latest image"
+    _exec kubectl --context "$remote_context" -n "$release_ns" rollout restart "$deploy" >/dev/null
+    _exec kubectl --context "$remote_context" -n "$release_ns" rollout status "$deploy" \
+        --timeout="${READY_TIMEOUT}s" >/dev/null \
+        || die "${deploy} did not become ready after restart within ${READY_TIMEOUT}s"
 }
 
 # =============================================================================
