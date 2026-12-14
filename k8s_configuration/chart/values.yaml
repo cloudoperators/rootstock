@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2024 SAP SE or an SAP affiliate company and Greenhouse contributors
+# SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # Default values for the rootstock chart.
@@ -56,6 +56,10 @@ rootstock:
 
 redfish:
   access: {pdu1: {username: redfish, password: changeThis}}
+
+
+filters:
+  redfish: {}
 
 
 # Image used by the Helm test hook (templates/tests/test-connection.yaml) that

@@ -21,9 +21,23 @@ and this project adheres to
     [#176](https://github.com/cloudoperators/rootstock/pull/176)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 01-01-1970
+- 07-12-2026
   - cache: Replace insert and update by upsert
     [#178](https://github.com/cloudoperators/rootstock/pull/178)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 08-12-2026
+  - snmp: Add snmp translation
+    [#179](https://github.com/cloudoperators/rootstock/pull/179)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+  - metric: Add process-wide cache singleton
+    [#181](https://github.com/cloudoperators/rootstock/pull/181)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 01-01-1970
+  - filters: Add filter configmap wiring
+    [#189](https://github.com/cloudoperators/rootstock/pull/189)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
@@ -97,6 +111,15 @@ and this project adheres to
     [#169](https://github.com/cloudoperators/rootstock/pull/169)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 08-12-2026
+  - tooling: Fix license header year
+    [#180](https://github.com/cloudoperators/rootstock/pull/180)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+  - tooling: Update license header to 2026
+    [#186](https://github.com/cloudoperators/rootstock/pull/186)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### ⚙️ Miscellaneous
 
@@ -173,6 +196,15 @@ and this project adheres to
     [#145](https://github.com/cloudoperators/rootstock/pull/145)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 10-12-2026
+  - manager: Typed protocol, manufacturer and *ScrapeJob
+    [#182](https://github.com/cloudoperators/rootstock/pull/182)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - filters: Align naming for filters
+    [#190](https://github.com/cloudoperators/rootstock/pull/190)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 0.2.0
 
@@ -182,7 +214,7 @@ and this project adheres to
   - tooling: Local kind deployment
     [#80](https://github.com/cloudoperators/rootstock/pull/80)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.1.0...v0.2.0))
-    by [@mtrx1337](https://github.com/mtrx1337)
+    by [@mtrxtech](https://github.com/mtrxtech)
 - 29-10-2026
   - manager: Add redfish scrape manager logic
     [#83](https://github.com/cloudoperators/rootstock/pull/83)
