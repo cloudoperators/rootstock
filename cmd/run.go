@@ -16,9 +16,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/cloudoperators/rootstock/internal/communication/rest"
-	"github.com/cloudoperators/rootstock/internal/filters"
+	"github.com/cloudoperators/rootstock/internal/filters/redfish"
+	"github.com/cloudoperators/rootstock/internal/filters/snmp"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
-	snmpfilters "github.com/cloudoperators/rootstock/internal/snmp_filters"
 	"github.com/cloudoperators/rootstock/pkg/log"
 	v "github.com/cloudoperators/rootstock/pkg/version"
 )
@@ -43,6 +43,11 @@ var (
 		"scrape.timeout", "SCRAPE_TIMEOUT", "scrape-timeout",
 		"timeout for scraping upstream APIs (e.g. 15s, 1m)",
 		scrapeTimeoutValue.String(),
+	)
+	snmpExporterURL = NewParameter(
+		"snmp.exporterURL", "SNMP_EXPORTER_URL", "snmp-exporter-url",
+		"URL of the separately-deployed SNMP exporter (e.g. http://snmp-exporter:9116)",
+		"",
 	)
 )
 
@@ -94,6 +99,7 @@ func run() *cobra.Command {
 
 	port.Register(c.Flags())
 	scrapeTimeout.Register(c.Flags())
+	snmpExporterURL.Register(c.Flags())
 
 	return c
 }
@@ -145,6 +151,7 @@ func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials)
 		l,
 		creds,
 		scrapeTimeoutValue,
+		snmpExporterURL.Value(),
 	)
 	l.Info("starting HTTP server", "port", port.Value())
 	server.ListenAndServe()
@@ -171,11 +178,11 @@ func watchFilters(file string) error {
 	return InitFileConfig(
 		file,
 		func(content []byte) error {
-			if err := filters.Update(content); err != nil {
+			if err := redfish.Update(content); err != nil {
 				return fmt.Errorf("failed to load filters file: %w", err)
 			}
 
-			if filters.IsEmpty() {
+			if redfish.IsEmpty() {
 				logger.Warn("filters file parsed but contains no metric rules", "file", file)
 			}
 
@@ -207,11 +214,11 @@ func watchSnmpFilters(file string) error {
 	return InitFileConfig(
 		file,
 		func(content []byte) error {
-			if err := snmpfilters.Update(content); err != nil {
+			if err := snmp.Update(content); err != nil {
 				return fmt.Errorf("failed to load snmp filters file: %w", err)
 			}
 
-			if snmpfilters.IsEmpty() {
+			if snmp.IsEmpty() {
 				logger.Warn("snmp filters file parsed but contains no metric rules", "file", file)
 			}
 

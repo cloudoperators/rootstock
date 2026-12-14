@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cloudoperators/rootstock/internal/filters"
+	"github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/metric"
 )
 
@@ -103,7 +103,7 @@ func TestWatchFilters(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.NoError(t, filters.Update([]byte("filters: {}")))
+			require.NoError(t, redfish.Update([]byte("filters: {}")))
 
 			file := filepath.Join(t.TempDir(), filtersFile)
 			if tt.fileContent != nil {
@@ -119,13 +119,13 @@ func TestWatchFilters(t *testing.T) {
 			}
 
 			if tt.wantEmpty {
-				assert.True(t, filters.IsEmpty())
+				assert.True(t, redfish.IsEmpty())
 
 				return
 			}
 
 			assert.Eventually(t, func() bool {
-				routes, err := filters.GetRoutes(metric.Redfish, "Panduit")
+				routes, err := redfish.GetRoutes(metric.Redfish, "Panduit")
 
 				return err == nil && assert.ObjectsAreEqual(tt.wantRoutes, routes)
 			}, 2*time.Second, 50*time.Millisecond, "filters were not loaded from %q", file)

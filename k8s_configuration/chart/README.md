@@ -156,6 +156,8 @@ See [`values.yaml`](./values.yaml) for the full list. Key options:
 | `service.type` / `service.port`    | `ClusterIP` / `9220`               | Service exposure.                              |
 | `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.   |
 | `snmpExporter.enabled`             | `false`                            | Deploy the SNMP exporter sidecar.              |
+| `snmpExporter.existingSecret`      | `""`                               | Pre-created Secret holding SNMP `auths`.       |
+| `snmpExporter.auths`               | `{public_v2: {...}}`               | Inline SNMP `auths` (renders a Secret).        |
 
 ## Endpoints
 
@@ -163,17 +165,46 @@ rootstock serves `/healthz`, `/ready`, `/metrics`, and the multi-target
 `/probe?target=<redfish-url>&labels=<pdu_id>` on `rootstock.port` (default
 9220).
 
-## SNMP exporter sidecar (optional)
+## SNMP exporter (optional separate deployment)
 
-When `snmpExporter.enabled=true`, a Prometheus SNMP exporter runs as a sidecar
-on port `9116`, serving `/snmp?target=<device>&module=<module>`. It is **not**
-exposed via the Service — reach it via pod IP or `kubectl port-forward`:
+When `snmpExporter.enabled=true`, a Prometheus SNMP exporter is deployed as a
+**separate deployment** on port `9116`, serving
+`/snmp?target=<device>&module=<module>`. It has its own Service at
+`<release-name>-snmp-exporter:9116`:
 
 ```bash
-kubectl port-forward -n rootstock deployment/rootstock 9116:9116
+# Access via the Service
+kubectl port-forward -n rootstock svc/rootstock-snmp-exporter 9116:9116
 curl "http://localhost:9116/snmp?target=192.168.1.1&module=if_mib"
 ```
 
-Configure it inline under `snmpExporter.config` (an `snmp.yml` with a `modules`
-wrapper), or point `snmpExporter.configFile` at a file in the chart directory
-(see `files/snmp.yml` and `files/README.md`).
+The exporter loads its config from two files passed via separate `--config.file`
+flags (snmp_exporter merges them):
+
+- **`modules`** — defined inline under `snmpExporter.config` in `values.yaml`
+  (non-sensitive OID/metric definitions), rendered into the `snmp-config`
+  ConfigMap as `modules.yaml`.
+- **`auths`** — credentials, read from a Secret (key `auths.yaml`) and never
+  stored in the ConfigMap. Mirroring the Redfish credentials, supply them one of
+  two ways:
+
+  | Mode            | Value                                    | Use case                                        |
+  | --------------- | ---------------------------------------- | ----------------------------------------------- |
+  | Existing Secret | `snmpExporter.existingSecret: <name>`    | Production; Secret managed externally.          |
+  | Inline          | `snmpExporter.auths: {public_v2: {...}}` | Local / self-contained; chart renders a Secret. |
+
+  With the inline mode the chart renders `<release>-snmp-auth`. An existing
+  Secret must hold a complete document with a top-level `auths` section under
+  the `auths.yaml` key (snmp_exporter v0.26+ requires it):
+
+  ```yaml
+  auths:
+    public_v2:
+      community: public
+      version: 2
+  ```
+
+  The Greenhouse dev workflow (`hack/greenhouse/plugin_control.sh`) pre-creates
+  the `rootstock-snmp-auth` Secret from `.snmpExporter.auths` in its `--values`
+  file (falling back to the chart default) and sets
+  `snmpExporter.existingSecret` accordingly.

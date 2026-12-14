@@ -51,7 +51,7 @@ spec:
     - name: snmp_filters
       displayName: snmp metric filters
       description: >-
-        Metric filter definition (for metric keys and labesl to remove or rename), 
+        Metric filter definition (for metric keys and labesl to remove or rename),
         rendered as snmp_filters.yaml. Empty by default.
       type: map
       required: false
@@ -62,10 +62,30 @@ spec:
       required: false
       default: false
     - name: snmpExporter.enabled
-      displayName: Enable SNMP Exporter sidecar
+      displayName: Enable SNMP Exporter deployment
       description: >-
-        Deploy SNMP exporter as a sidecar container for monitoring network
-        devices via SNMP. Exposes port 9116 with /snmp endpoint.
+        Deploy SNMP exporter as a separate deployment for monitoring network
+        devices via SNMP. Exposes port 9116 with /snmp endpoint via its own Service.
       type: bool
       required: false
       default: false
+    - name: snmpExporter.existingSecret
+      displayName: SNMP Exporter auth Secret
+      description: >-
+        Name of a pre-created Secret holding the SNMP exporter 'auths' section
+        (key auths.yaml). When empty, the chart renders one from snmpExporter.auths.
+      type: string
+      required: false
+    - name: snmpExporter.auths
+      displayName: SNMP Exporter auths
+      description: >-
+        SNMP exporter 'auths' map (credentials). Rendered by the chart into the
+        <release>-snmp-auth Secret when snmpExporter.existingSecret is empty.
+      type: map
+      required: false
+    - name: snmpExporter.replicaCount
+      displayName: SNMP Exporter replica count
+      description: Number of replicas for the SNMP exporter deployment.
+      type: int
+      required: false
+      default: 1

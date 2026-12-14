@@ -36,7 +36,7 @@ Options:
   --pr VALUE                 pull request number     (env: PR_NUMBER)
   --run-id VALUE             current workflow run id (env: GITHUB_RUN_ID)
   --root-package VALUE       Go import path prefix    (env: ROOT_PACKAGE, default: github.com/cloudoperators/rootstock)
-  --baseline-workflow VALUE  baseline workflow file  (env: BASELINE_WORKFLOW, default: main.yaml)
+  --baseline-workflow VALUE  baseline workflow file  (env: BASELINE_WORKFLOW, default: main-and-release.yaml)
   --target-branch VALUE      branch to compare with  (env: TARGET_BRANCH, default: main)
   --artifact-name VALUE      coverage artifact name  (env: COVERAGE_ARTIFACT_NAME, default: code-coverage)
   --coverage-file VALUE      coverage file name      (env: COVERAGE_FILE_NAME, default: coverage.out)
@@ -64,7 +64,7 @@ main() {
   local pr_number="${PR_NUMBER:-}"
   local run_id="${GITHUB_RUN_ID:-}"
   local root_package="${ROOT_PACKAGE:-github.com/cloudoperators/rootstock}"
-  local baseline_workflow="${BASELINE_WORKFLOW:-main.yaml}"
+  local baseline_workflow="${BASELINE_WORKFLOW:-main-and-release.yaml}"
   local target_branch="${TARGET_BRANCH:-main}"
   local artifact_name="${COVERAGE_ARTIFACT_NAME:-code-coverage}"
   local coverage_file="${COVERAGE_FILE_NAME:-coverage.out}"
