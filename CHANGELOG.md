@@ -35,11 +35,16 @@ and this project adheres to
     [#181](https://github.com/cloudoperators/rootstock/pull/181)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 01-01-1970
+- 10-12-2026
   - filters: Add filter configmap wiring
     [#189](https://github.com/cloudoperators/rootstock/pull/189)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 01-01-1970
+  - plugin: Snmp exporter plugin
+    [#172](https://github.com/cloudoperators/rootstock/pull/172)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### 🐛 Bug Fixes
 
