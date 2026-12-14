@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -16,61 +15,100 @@ import (
 	"github.com/cloudoperators/rootstock/internal/filters"
 	"github.com/cloudoperators/rootstock/internal/manager"
 	"github.com/cloudoperators/rootstock/internal/redfish"
+	"github.com/cloudoperators/rootstock/performance/internal/pdumock"
 	"github.com/stretchr/testify/assert"
 )
 
 func BenchmarkRedfishPipeline(b *testing.B) {
+	// mockPDUs is the number of distinct simulated PDU servers a single rootstock instance has to scrape.
+	// scrapeWorkers lists the numbers of concurrent scrape workers inside that instance to try against them,
+	// comparable to the manager's workerCount. They share one cache and one HTTP client
+	// b.SetParallelism multiplies each value by GOMAXPROCS, so the actual worker count is
+	// scrapeWorkers * GOMAXPROCS (the default PERFTEST_CPU=1 makes the two equal).
+	// A single instance is expected to handle 5000 PDUs, so the scrapeWorkers values stay low.
 	scenarios := []struct {
-		parallelism int
+		mockPDUs      int
+		scrapeWorkers []int
 	}{
-		{1}, {10}, {100}, {500}, {1000}, {5000},
+		{mockPDUs: 1, scrapeWorkers: []int{1}},
+		{mockPDUs: 100, scrapeWorkers: []int{1}},
+		{mockPDUs: 1000, scrapeWorkers: []int{1}},
+		{mockPDUs: 5000, scrapeWorkers: []int{1, 10, 100}},
 	}
-
-	const scrapeTimeout = 30 * time.Second
-
-	// Share a native in-memory HTTP server; this measures HTTP-to-cache work, not loopback TCP capacity.
-	// Performance tests would crash because the TCP overhead was too great to handle all the requests.
-	server := httptest.NewTestServer(b, RedfishServer())
-	defer server.Close()
-	scrape := redfish.NewScraper(redfish.WithHTTPClient(server.Client()))
 
 	// initialize global scrape rules
 	err := filters.Update([]byte(rule))
 	assert.Nil(b, err, "Rule initialization error.")
 
-	// set scrape job (collect a single metric from a PDU)
-	// includes:
-	// - collect PDU index from PDU
-	// - collect metric index from PDU selected from index
-	job := manager.ScrapeJob{
-		IP:           server.URL, // Include the scheme so the scraper uses HTTP for the mock server.
-		Username:     "",
-		Password:     "",
-		Protocol:     "redfish",
-		Manufacturer: "Panduit",
-	}
-
 	for _, scenario := range scenarios {
-		b.Run(fmt.Sprintf("parallelism=%d", scenario.parallelism), func(b *testing.B) {
-			ctx := b.Context()
-			b.SetParallelism(scenario.parallelism)
-			b.ReportAllocs()
-			b.ResetTimer()
+		b.Run(fmt.Sprintf("mockPDUs=%d", scenario.mockPDUs), func(b *testing.B) {
+			// A benchmark that only calls b.Run is executed once, so the servers are built once per PDU
+			// count and shut down when this block ends. Only the servers of the running scenario are alive.
+			pdus := newMockPDUServers(b, scenario.mockPDUs)
 
-			// this is the benchmark's unit of work
-			b.RunParallel(func(pb *testing.PB) {
-				for pb.Next() { // while there is another iteration to be done
-					scrapeCtx, cancel := context.WithTimeout(ctx, scrapeTimeout)
-					_, err := scrape(scrapeCtx, &job)
-					cancel()
-					if err != nil {
-						b.Errorf("Redfish scrape failed: %v", err)
-						return
-					}
-				}
-			})
-			b.StopTimer()
+			for _, workers := range scenario.scrapeWorkers {
+				b.Run(fmt.Sprintf("scrapeWorkers=%d", workers), func(b *testing.B) {
+					scrapeAll(b, pdus, workers)
+				})
+			}
 		})
+	}
+}
+
+// scrapeAll is the measured unit of work: it spreads b.N scrapes over the mock PDUs using scrapeWorkers
+// concurrent workers (times GOMAXPROCS).
+func scrapeAll(b *testing.B, pdus *mockPDUServers, scrapeWorkers int) {
+	const scrapeTimeout = 30 * time.Second
+
+	ctx := b.Context()
+	b.SetParallelism(scrapeWorkers)
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	b.RunParallel(func(pb *testing.PB) {
+		// set scrape job (collect a single metric from a PDU)
+		// includes:
+		// - collect PDU index from PDU
+		// - collect metric index from PDU selected from index
+		// Each worker owns its job because the address changes on every scrape.
+		job := manager.ScrapeJob{
+			Username:     "",
+			Password:     "",
+			Protocol:     "redfish",
+			Manufacturer: "Panduit",
+		}
+
+		for pb.Next() { // while there is another iteration to be done
+			job.IP = pdus.pool.NextTarget()
+
+			scrapeCtx, cancel := context.WithTimeout(ctx, scrapeTimeout)
+			_, err := pdus.scrape(scrapeCtx, &job)
+			cancel()
+			if err != nil {
+				b.Errorf("Redfish scrape failed: %v", err)
+				return
+			}
+		}
+	})
+	b.StopTimer()
+}
+
+// mockPDUServers is a pool of simulated PDUs together with a scraper that can reach them.
+type mockPDUServers struct {
+	pool   *pdumock.Pool
+	scrape func(context.Context, *manager.ScrapeJob) (int, error)
+}
+
+// newMockPDUServers starts count in-memory PDU servers.
+// They bind no OS port, which loopback TCP could not sustain at this scale.
+func newMockPDUServers(b *testing.B, count int) *mockPDUServers {
+	b.Helper()
+
+	pool := pdumock.NewPool(b, count, RedfishServer())
+
+	return &mockPDUServers{
+		pool:   pool,
+		scrape: redfish.NewScraper(redfish.WithHTTPClient(pool.Client())),
 	}
 }
 
