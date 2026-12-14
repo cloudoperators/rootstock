@@ -137,6 +137,14 @@ func (s *server) probeHandler() http.HandlerFunc {
 			return
 		}
 
+		// If a module param is present, proxy to the separately-deployed SNMP exporter.
+		if module := req.URL.Query().Get("module"); module != "" {
+			s.log.Info("probing snmp target", "target", target, "module", module)
+			s.probeSNMP(w, req, target, module)
+
+			return
+		}
+
 		// Read PDU ID from "labels" query parameter
 		pduID := req.URL.Query().Get("labels")
 		if pduID == "" {
@@ -147,70 +155,71 @@ func (s *server) probeHandler() http.HandlerFunc {
 		}
 
 		s.log.Info("probing target", "target", target, "pduID", pduID)
-
-		// If a module param is present, proxy to the separately-deployed SNMP exporter.
-		if module := req.URL.Query().Get("module"); module != "" {
-			s.log.Info("proxying SNMP probe", "target", target, "module", module)
-			s.proxyToSNMPExporter(w, req, target, module)
-
-			return
-		}
-
-		creds, ok := s.credentials[pduID]
-		if !ok {
-			http.Error(w, fmt.Sprintf("no credentials configured for PDU %q", pduID), http.StatusBadRequest)
-			s.log.Warn("no credentials configured for PDU", "pduID", pduID)
-
-			return
-		}
-
-		// Parse target URL
-		targetURL, err := url.Parse(target)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("invalid target URL: %v", err), http.StatusBadRequest)
-			s.log.Error("invalid target URL", "target", target, log.KeyError, err)
-
-			return
-		}
-
-		// Create redfish client with the PDU-specific credentials
-		redfishClient := redfish.NewClient(
-			targetURL,
-			s.log,
-			creds.Username,
-			creds.Password,
-			s.scrapeTimeout,
-		)
-
-		s.log.Info("Using PDU ID from labels parameter", "pduID", pduID)
-		// Create a temporary collector for this target
-		collector := prom.NewCollector(redfishClient, pduID)
-
-		// Create a temporary registry for this specific scrape
-		registry := prometheus.NewRegistry()
-
-		err = registry.Register(collector)
-		if err != nil {
-			http.Error(
-				w,
-				fmt.Sprintf("can not register prometheus collector: %v", err),
-				http.StatusInternalServerError,
-			)
-			s.log.Error("can not register prometheus collector", log.KeyError, err)
-
-			return
-		}
-
-		// Use promhttp to handle the metrics collection and formatting
-		h := promhttp.HandlerFor(registry, promhttp.HandlerOpts{
-			ErrorHandling: promhttp.ContinueOnError,
-		})
-
-		h.ServeHTTP(w, req)
+		s.probeRedfish(w, req, target, pduID)
 	}
 }
 
-func (s *server) proxyToSNMPExporter(w http.ResponseWriter, req *http.Request, target, module string) {
+// probeRedfish collects metrics from a Redfish PDU at target using the
+// credentials configured for pduID and writes them in Prometheus text format.
+func (s *server) probeRedfish(w http.ResponseWriter, req *http.Request, target, pduID string) {
+	creds, ok := s.credentials[pduID]
+	if !ok {
+		http.Error(w, fmt.Sprintf("no credentials configured for PDU %q", pduID), http.StatusBadRequest)
+		s.log.Warn("no credentials configured for PDU", "pduID", pduID)
+
+		return
+	}
+
+	// Parse target URL
+	targetURL, err := url.Parse(target)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("invalid target URL: %v", err), http.StatusBadRequest)
+		s.log.Error("invalid target URL", "target", target, log.KeyError, err)
+
+		return
+	}
+
+	// Create redfish client with the PDU-specific credentials
+	redfishClient := redfish.NewClient(
+		targetURL,
+		s.log,
+		creds.Username,
+		creds.Password,
+		s.scrapeTimeout,
+	)
+
+	s.log.Info("Using PDU ID from labels parameter", "pduID", pduID)
+	// Create a temporary collector for this target
+	collector := prom.NewCollector(redfishClient, pduID)
+
+	// Create a temporary registry for this specific scrape
+	registry := prometheus.NewRegistry()
+
+	err = registry.Register(collector)
+	if err != nil {
+		http.Error(
+			w,
+			fmt.Sprintf("can not register prometheus collector: %v", err),
+			http.StatusInternalServerError,
+		)
+		s.log.Error("can not register prometheus collector", log.KeyError, err)
+
+		return
+	}
+
+	// Use promhttp to handle the metrics collection and formatting
+	h := promhttp.HandlerFor(registry, promhttp.HandlerOpts{
+		ErrorHandling: promhttp.ContinueOnError,
+	})
+
+	h.ServeHTTP(w, req)
+}
+
+// probeSNMP proxies the probe request for target and module to the
+// separately-deployed SNMP exporter and streams its response back.
+func (s *server) probeSNMP(w http.ResponseWriter, req *http.Request, target, module string) {
+	s.log.Info("proxying SNMP probe", "target", target, "module", module)
+
 	if s.snmpExporterURL == "" {
 		http.Error(w,
 			"SNMP exporter URL not configured (set --snmp-exporter-url or SNMP_EXPORTER_URL)",
