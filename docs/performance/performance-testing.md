@@ -19,17 +19,19 @@ involved.
 
 ## Running the tests
 
-`make test-performance PERFTEST_CPU=1,4,12 PERFTEST_TIME=50000x`
+`make test-performance PERFTEST_CPU=1,4,12`
 
 It will test the scenarios in `performance/redfish/redfish_pipeline_test.go`,
-for each amount of CPU cores listed via `PERFTEST_CPU`. You should set a larger `PERFTEST_TIME` as set above, to make the cold cycles to warm cycles ratio smaller, to increase accuracy.
+for each amount of CPU cores listed via `PERFTEST_CPU`. You should set a larger
+`PERFTEST_TIME` as set above, to make the cold cycles to warm cycles ratio
+smaller, to increase accuracy.
 
-| Variable           | Default | Meaning                                                            |
-| ------------------ | ------- | ------------------------------------------------------------------ |
-| `PERFTEST_TIME`    | `2s`    | `-benchtime`: a duration such as `2s`, or an iteration count `50x` |
-| `PERFTEST_COUNT`   | `1`     | `-count`: how often each scenario is repeated                      |
-| `PERFTEST_CPU`     | `1`     | `-cpu`: the `GOMAXPROCS` values to run every scenario with         |
-| `PERFTEST_TIMEOUT` | `10m`   | `go test` timeout                                                  |
+| Variable           | Default  | Meaning                                                               |
+| ------------------ | -------- | --------------------------------------------------------------------- |
+| `PERFTEST_TIME`    | `5s`     | `-benchtime`: a duration such as `5s`, or an iteration count `50000x` |
+| `PERFTEST_COUNT`   | `1`      | `-count`: how often each scenario is repeated                         |
+| `PERFTEST_CPU`     | `1,4,12` | `-cpu`: the `GOMAXPROCS` values to run every scenario with            |
+| `PERFTEST_TIMEOUT` | `10m`    | `go test` timeout                                                     |
 
 To run a single scenario, call `go test` directly. The name filter has to match
 every level of the benchmark name:
@@ -103,31 +105,27 @@ Things worth knowing about this flow:
 
 ## Concurrency
 
+The diagram shows one `mockPDUs` scenario. The in-memory servers and the pool
+are built once for the scenario and closed afterwards. A stacked box stands for
+several identical instances: all scrape workers run the same steps, and there is
+one in-memory server per PDU.
+
 ```mermaid
 flowchart TD
-    subgraph scenario["One mockPDUs scenario: the pool is built once and closed afterwards"]
-        direction TB
+    workers@{ shape: procs, label: "Scrape workers<br/>scrapeWorkers<br/>× GOMAXPROCS<br/>own ScrapeJob" }
+    counter["Pool counter<br/>atomic<br/>round-robin"]
+    scraper["Scraper<br/>stateless, shared"]
+    filters["Filter rules<br/>global, read-only"]
+    client["Pool client<br/>read-only hostname map"]
+    cache["metric.CACHE<br/>one RWMutex"]
+    servers@{ shape: procs, label: "In-memory<br/>PDU servers<br/>own connections" }
 
-        subgraph workers["b.RunParallel: scrapeWorkers × GOMAXPROCS goroutines"]
-            w1["worker 1 (own ScrapeJob)"]
-            w2["worker 2 (own ScrapeJob)"]
-            wn["worker n (own ScrapeJob)"]
-        end
-
-        counter["Pool counter: atomic, hands out PDU addresses round-robin"]
-        scraper["Scraper function: stateless, shared"]
-        client["Pool client: read-only map, hostname to server transport"]
-        servers["N in-memory PDU servers, each with its own connection pool"]
-        filters["Filter rules: global, written once before the run"]
-        cache["metric.CACHE: one RWMutex, Upsert takes the write lock"]
-    end
-
-    w1 & w2 & wn -->|"1. NextTarget"| counter
-    w1 & w2 & wn -->|"2. scrape"| scraper
-    scraper -->|"3. look up routes and rules"| filters
-    scraper -->|"4. fetch the metadata, then the route once per rule"| client
-    client -->|"5. deliver to the server of the hostname"| servers
-    scraper -->|"6. per rule: build the metric and Upsert"| cache
+    workers -->|"1. NextTarget"| counter
+    workers -->|"2. scrape"| scraper
+    scraper -->|"3. rules"| filters
+    scraper -->|"4. requests"| client
+    client -->|"5. deliver"| servers
+    scraper -->|"6. Upsert"| cache
 ```
 
 The numbers on the arrows are the order of operations of one scrape:

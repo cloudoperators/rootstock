@@ -107,9 +107,9 @@ test-integration: mockup-start ## Start mockup server, run integration tests, st
 test-contract: ## Run contract tests (TODO: not yet implemented)
 	@echo "TODO: contract tests not yet implemented"
 
-PERFTEST_TIME    ?= 2s
+PERFTEST_TIME    ?= 5s
 PERFTEST_COUNT   ?= 1
-PERFTEST_CPU     ?= 1
+PERFTEST_CPU     ?= 1,4,12
 PERFTEST_TIMEOUT ?= 10m
 
 test-performance: ## Run native Go benchmarks under performance/
