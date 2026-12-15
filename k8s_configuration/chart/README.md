@@ -164,7 +164,7 @@ See [`values.yaml`](./values.yaml) for the full list. Key options:
 | `serviceMonitor.enabled`           | `false`                            | Create a Prometheus Operator ServiceMonitor.    |
 | `rootstock.snmp.enabled`           | `true`                             | Deploy the SNMP exporter (separate Deployment). |
 | `rootstock.snmp.existingSecret`    | `""`                               | Pre-created Secret holding SNMP `auths`.        |
-| `snmp.exporter.auths`              | `{public_v2: {...}}`               | Inline SNMP `auths` (renders a Secret).         |
+| `snmp.auths`                       | `{public_v2: {...}}`               | Inline SNMP `auths` (renders a Secret).         |
 
 ## Endpoints
 
@@ -188,17 +188,17 @@ curl "http://localhost:9116/snmp?target=192.168.1.1&module=if_mib"
 The exporter loads its config from two files passed via separate `--config.file`
 flags (snmp_exporter merges them):
 
-- **`modules`** — defined inline under `snmp.exporter.config` in `values.yaml`
+- **`modules`** — defined inline under `snmp.config` in `values.yaml`
   (non-sensitive OID/metric definitions), rendered into the `snmp-config`
   ConfigMap as `modules.yaml`.
 - **`auths`** — credentials, read from a Secret (key `auths.yaml`) and never
   stored in the ConfigMap. Mirroring the Redfish credentials, supply them one of
   two ways:
 
-  | Mode            | Value                                     | Use case                                        |
-  | --------------- | ----------------------------------------- | ----------------------------------------------- |
-  | Existing Secret | `rootstock.snmp.existingSecret: <name>`   | Production; Secret managed externally.          |
-  | Inline          | `snmp.exporter.auths: {public_v2: {...}}` | Local / self-contained; chart renders a Secret. |
+  | Mode            | Value                                   | Use case                                        |
+  | --------------- | --------------------------------------- | ----------------------------------------------- |
+  | Existing Secret | `rootstock.snmp.existingSecret: <name>` | Production; Secret managed externally.          |
+  | Inline          | `snmp.auths: {public_v2: {...}}`        | Local / self-contained; chart renders a Secret. |
 
   With the inline mode the chart renders `<release>-snmp-auth`. An existing
   Secret must hold a complete document with a top-level `auths` section under
@@ -212,6 +212,6 @@ flags (snmp_exporter merges them):
   ```
 
   The Greenhouse dev workflow (`hack/greenhouse/plugin_control.sh`) pre-creates
-  the `rootstock-snmp-auth` Secret from `.snmp.exporter.auths` in its `--values`
-  file (falling back to the chart default) and sets
-  `rootstock.snmp.existingSecret` accordingly.
+  the `rootstock-snmp-auth` Secret from `.snmp.auths` in its `--values` file
+  (falling back to the chart default) and sets `rootstock.snmp.existingSecret`
+  accordingly.

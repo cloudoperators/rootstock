@@ -76,10 +76,10 @@ spec:
       displayName: SNMP Exporter auth Secret
       description: >-
         Name of a pre-created Secret holding the SNMP exporter 'auths' section
-        (key auths.yaml). When empty, the chart renders one from snmp.exporter.auths.
+        (key auths.yaml). When empty, the chart renders one from snmp.auths.
       type: string
       required: false
-    - name: snmp.exporter.auths
+    - name: snmp.auths
       displayName: SNMP Exporter auths
       description: >-
         SNMP exporter 'auths' map (credentials). Rendered by the chart into the

@@ -68,7 +68,7 @@ rootstock:
     #
     # 1. existingSecret: reference a pre-created, externally-managed Kubernetes
     #    Secret (e.g. created by hack/greenhouse/plugin_control.sh from
-    #    .snmp.exporter.auths in its --values file). The secret content must
+    #    .snmp.auths in its --values file). The secret content must
     #    have the format
     #
     #     auths.yaml: |
@@ -77,11 +77,11 @@ rootstock:
     #           community: public
     #           version: 2
     #
-    # 2. snmp.exporter.auths: provide the 'auths' map inline and let the chart
+    # 2. snmp.auths: provide the 'auths' map inline and let the chart
     #    render the "<release>-snmp-auth" Secret. Used for self-contained /
     #    local deployments.
     #
-    # When existingSecret is set, snmp.exporter.auths is ignored.
+    # When existingSecret is set, snmp.auths is ignored.
     existingSecret: ""
 
 redfish:
@@ -92,14 +92,42 @@ redfish:
 
 # SNMP configuration.
 snmp:
+
+  # Inline SNMP 'auths' map (credentials). The chart renders it into the
+  # "<release>-snmp-auth" Secret unless rootstock.snmp.existingSecret is set,
+  # in which case it is ignored. See rootstock.snmp.existingSecret.
+  auths: {}
+
+  # SNMP exporter module definitions (the 'modules' section of the snmp_exporter
+  # config). Rendered into the snmp-config ConfigMap as modules.yaml. These are
+  # non-sensitive OID/metric definitions. The credential-bearing 'auths' section
+  # lives in a separate Secret (see rootstock.snmp.existingSecret / snmp.auths);
+  # the exporter is passed both files via repeated --config.file flags and
+  # merges them.
+  # See: https://github.com/prometheus/snmp_exporter/tree/main/generator
+  config:
+    modules:
+      if_mib:
+        walk:
+          - 1.3.6.1.2.1.2
+          - 1.3.6.1.2.1.31.1.1
+        metrics:
+          - name: sysUpTime
+            oid: 1.3.6.1.2.1.1.3
+            type: gauge
+            help: The time since the network management portion of the system was last re-initialized.
+          - name: ifNumber
+            oid: 1.3.6.1.2.1.2.1
+            type: gauge
+            help: The number of network interfaces present on this system.
+
+  # SNMP translation layer (metric/label removals and renames), rendered as
+  # filters_snmp.yaml. See README.md.
+  filters: {}
+
   # SNMP Exporter configuration (separate deployment for monitoring network
   # devices via SNMP). Only deployed when rootstock.snmp.enabled is true.
   exporter:
-    # Inline SNMP 'auths' map (credentials). The chart renders it into the
-    # "<release>-snmp-auth" Secret unless rootstock.snmp.existingSecret is set,
-    # in which case it is ignored. See rootstock.snmp.existingSecret.
-    auths: {public_v2: {community: public, version: 2}}
-
     # Number of replicas for the SNMP exporter deployment
     replicaCount: 1
 
@@ -149,32 +177,6 @@ snmp:
     # Tolerations for the SNMP exporter deployment
     tolerations: []
 
-    # SNMP exporter module definitions (the 'modules' section of the snmp_exporter
-    # config). Rendered into the snmp-config ConfigMap as modules.yaml. These are
-    # non-sensitive OID/metric definitions. The credential-bearing 'auths' section
-    # lives in a separate Secret (see rootstock.snmp.existingSecret / auths); the
-    # exporter is passed both files via repeated --config.file flags and merges
-    # them.
-    # See: https://github.com/prometheus/snmp_exporter/tree/main/generator
-    config:
-      modules:
-        if_mib:
-          walk:
-            - 1.3.6.1.2.1.2
-            - 1.3.6.1.2.1.31.1.1
-          metrics:
-            - name: sysUpTime
-              oid: 1.3.6.1.2.1.1.3
-              type: gauge
-              help: The time since the network management portion of the system was last re-initialized.
-            - name: ifNumber
-              oid: 1.3.6.1.2.1.2.1
-              type: gauge
-              help: The number of network interfaces present on this system.
-
-  # SNMP translation layer (metric/label removals and renames), rendered as
-  # filters_snmp.yaml. See README.md.
-  filters: {}
 
 
 

@@ -23,7 +23,7 @@ The SNMP exporter 'auths' section is mounted from a Secret:
 {{- if .Values.rootstock.snmp.existingSecret }}
 Using the pre-existing Secret: {{ .Values.rootstock.snmp.existingSecret }}
 {{- else }}
-Using the chart-managed Secret {{ include "rootstock.fullname" . }}-snmp-auth rendered from snmp.exporter.auths.
+Using the chart-managed Secret {{ include "rootstock.fullname" . }}-snmp-auth rendered from snmp.auths.
 For an externally-managed Secret, set rootstock.snmp.existingSecret instead.
 {{- end }}
 {{- end }}

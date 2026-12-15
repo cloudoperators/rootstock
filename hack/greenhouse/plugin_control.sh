@@ -69,7 +69,7 @@ plugin_def="${rootstock_root}/k8s_configuration/plugindefinition.yaml"
 greenhouse_test_dir="${rootstock_root}/k8s_configuration/greenhouse-test"
 workdir="${rootstock_root}/tmp/greenhouse/verify"
 # Local values file supplying the per-PDU Redfish access map (.redfish.access)
-# and, optionally, the SNMP exporter auths map (.snmp.exporter.auths; falls back
+# and, optionally, the SNMP exporter auths map (.snmp.auths; falls back
 # to the chart default when absent).
 VALUES_FILE="${VALUES_FILE:-${rootstock_root}/tmp/local_values.yaml}"
 
@@ -205,7 +205,7 @@ Options:
   --values FILE                 values file supplying the per-PDU Redfish access
                                 map (.redfish.access) used for the Redfish Secret
                                 and the SNMP exporter auths map
-                                (.snmp.exporter.auths, falls back to the chart
+                                (.snmp.auths, falls back to the chart
                                 default) used for the rootstock-snmp-auth Secret
                                 (env: VALUES_FILE, default: tmp/local_values.yaml)
   --debug                       Verbose debug logging (env: DEBUG, default: false)
@@ -497,15 +497,15 @@ create_redfish_secret() {
     log_info "Secret ${redfish_secret} uses .redfish.access from ${source}"
 }
 
-# SNMP exporter auths from .snmp.exporter.auths, falling back to the chart
+# SNMP exporter auths from .snmp.auths, falling back to the chart
 # default. Stored as a complete snmp_exporter config document (top-level
 # 'auths' section).
 create_snmp_auth_secret() {
     local source content
-    resolve_values_source source '.snmp.exporter.auths' "${VALUES_FILE}" "${chart_values}"
-    _exec_output content yq -o yaml '{"auths": .snmp.exporter.auths} | ... style=""' "$source"
+    resolve_values_source source '.snmp.auths' "${VALUES_FILE}" "${chart_values}"
+    _exec_output content yq -o yaml '{"auths": .snmp.auths} | ... style=""' "$source"
     apply_secret "$snmp_auth_secret" auths.yaml "$content"
-    log_info "Secret ${snmp_auth_secret} uses .snmp.exporter.auths from ${source}"
+    log_info "Secret ${snmp_auth_secret} uses .snmp.auths from ${source}"
 }
 
 # resolve_values_source <var> <yq-path> <file>...
