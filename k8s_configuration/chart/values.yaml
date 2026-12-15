@@ -155,6 +155,7 @@ affinity: {}
 global:
   greenhouse: {}
 
+extraManifests: []
 # SNMP Exporter configuration (sidecar container)
 # This is an optional component. When enabled, it deploys the Prometheus SNMP
 # exporter as a sidecar container alongside rootstock for monitoring network devices via SNMP.
