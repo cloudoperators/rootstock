@@ -69,16 +69,16 @@ plugin_def="${rootstock_root}/k8s_configuration/plugindefinition.yaml"
 greenhouse_test_dir="${rootstock_root}/k8s_configuration/greenhouse-test"
 workdir="${rootstock_root}/tmp/greenhouse/verify"
 # Local values file supplying the per-PDU Redfish access map (.redfish.access)
-# and, optionally, the SNMP exporter auths map (.snmpExporter.auths; falls back
+# and, optionally, the SNMP exporter auths map (.snmp.auths; falls back
 # to the chart default when absent).
 VALUES_FILE="${VALUES_FILE:-${rootstock_root}/tmp/local_values.yaml}"
 
 
 # --- Images sourced from the chart values.yaml --------------------------------
 # curl_image / snmp_exp_image are looked up from the chart's testConnection.image
-# and snmpExporter.image blocks so this script tracks whatever the chart ships.
+# and snmp.exporter.image blocks so this script tracks whatever the chart ships.
 curl_image="$(yq -r '.testConnection.image.repository + ":" + .testConnection.image.tag' "${chart_values}")"
-snmp_exp_image="$(yq -r '.snmpExporter.image.repository + ":" + .snmpExporter.image.tag' "${chart_values}")"
+snmp_exp_image="$(yq -r '.snmp.exporter.image.repository + ":" + .snmp.exporter.image.tag' "${chart_values}")"
 
 # zot image refs (quay.io and local docker images don't work in the in-cluster registry).
 # images are overwritten in Plugin helm values as well.
@@ -205,7 +205,7 @@ Options:
   --values FILE                 values file supplying the per-PDU Redfish access
                                 map (.redfish.access) used for the Redfish Secret
                                 and the SNMP exporter auths map
-                                (.snmpExporter.auths, falls back to the chart
+                                (.snmp.auths, falls back to the chart
                                 default) used for the rootstock-snmp-auth Secret
                                 (env: VALUES_FILE, default: tmp/local_values.yaml)
   --debug                       Verbose debug logging (env: DEBUG, default: false)
@@ -497,15 +497,15 @@ create_redfish_secret() {
     log_info "Secret ${redfish_secret} uses .redfish.access from ${source}"
 }
 
-# SNMP exporter auths from .snmpExporter.auths, falling back to the chart
+# SNMP exporter auths from .snmp.auths, falling back to the chart
 # default. Stored as a complete snmp_exporter config document (top-level
 # 'auths' section).
 create_snmp_auth_secret() {
     local source content
-    resolve_values_source source '.snmpExporter.auths' "${VALUES_FILE}" "${chart_values}"
-    _exec_output content yq -o yaml '{"auths": .snmpExporter.auths} | ... style=""' "$source"
+    resolve_values_source source '.snmp.auths' "${VALUES_FILE}" "${chart_values}"
+    _exec_output content yq -o yaml '{"auths": .snmp.auths} | ... style=""' "$source"
     apply_secret "$snmp_auth_secret" auths.yaml "$content"
-    log_info "Secret ${snmp_auth_secret} uses .snmpExporter.auths from ${source}"
+    log_info "Secret ${snmp_auth_secret} uses .snmp.auths from ${source}"
 }
 
 # resolve_values_source <var> <yq-path> <file>...
@@ -619,10 +619,10 @@ run_plugin_e2e() {
       (.spec.optionValues[] | select(.name == \"image.tag\").value) = \"${zot_reg_rootstock_image##*:}\" |
       (.spec.optionValues[] | select(.name == \"rootstock.redfish.existingSecret\").value) = \"${redfish_secret}\" |
       .spec.optionValues += [
-        {\"name\": \"snmpExporter.enabled\", \"value\": true},
-        {\"name\": \"snmpExporter.existingSecret\", \"value\": \"${snmp_auth_secret}\"},
-        {\"name\": \"snmpExporter.image.repository\", \"value\": \"${zot_reg_snmp_exp_image%:*}\"},
-        {\"name\": \"snmpExporter.image.tag\", \"value\": \"${zot_reg_snmp_exp_image##*:}\"},
+        {\"name\": \"rootstock.snmp.enabled\", \"value\": true},
+        {\"name\": \"rootstock.snmp.existingSecret\", \"value\": \"${snmp_auth_secret}\"},
+        {\"name\": \"snmp.exporter.image.repository\", \"value\": \"${zot_reg_snmp_exp_image%:*}\"},
+        {\"name\": \"snmp.exporter.image.tag\", \"value\": \"${zot_reg_snmp_exp_image##*:}\"},
         {\"name\": \"testConnection.image.repository\", \"value\": \"${zot_reg_curl_image%:*}\"},
         {\"name\": \"testConnection.image.tag\", \"value\": \"${zot_reg_curl_image##*:}\"}
       ]

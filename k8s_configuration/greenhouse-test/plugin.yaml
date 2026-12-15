@@ -48,7 +48,7 @@ spec:
     - name: serviceMonitor.enabled
       value: false
     # Uncomment to enable SNMP exporter as a separate deployment for network device monitoring
-    # - name: snmpExporter.enabled
+    # - name: rootstock.snmp.enabled
     #   value: true
-    # - name: snmpExporter.replicaCount
+    # - name: snmp.exporter.replicaCount
     #   value: 1

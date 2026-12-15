@@ -137,3 +137,11 @@ func sliceToSet(items []string) map[string]struct{} {
 
 	return set
 }
+
+func IsEmpty() bool {
+	lock.RLock()
+	defer lock.RUnlock()
+
+	return len(rulesCfg.Remove.Metrics) == 0 && len(rulesCfg.Remove.Labels) == 0 &&
+		len(rulesCfg.Rename.Metrics) == 0 && len(rulesCfg.Rename.Labels) == 0
+}

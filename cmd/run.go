@@ -17,6 +17,7 @@ import (
 
 	"github.com/cloudoperators/rootstock/internal/communication/rest"
 	"github.com/cloudoperators/rootstock/internal/filters/redfish"
+	"github.com/cloudoperators/rootstock/internal/filters/snmp"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
 	"github.com/cloudoperators/rootstock/pkg/log"
 	v "github.com/cloudoperators/rootstock/pkg/version"
@@ -25,8 +26,10 @@ import (
 const (
 	//nolint:gosec // this is a credential file name, no sensitive information
 	redfishCredFile = "redfish_pdus.yaml"
-	// filtersFile holds the per-protocol/manufacturer routes and metric rules.
-	filtersFile = "filters.yaml"
+	// filtersRedfishFile holds the per-protocol/manufacturer routes and metric rules.
+	filtersRedfishFile = "filters_redfish.yaml"
+	// filtersSnmpFile holds the SNMP translation layer (metric/label removals and renames).
+	filtersSnmpFile = "filters_snmp.yaml"
 )
 
 var (
@@ -74,7 +77,26 @@ func run() *cobra.Command {
 
 			shutdown.AddStopFunction(func() { server.Stop(shutdown.GetContext()) })
 
-			registerFiltersWatch()
+			fr := filepath.Join(configFolder.Value(), filtersRedfishFile)
+			err = watchFilters(fr, redfish.Update,
+				func(f string) {
+					if redfish.IsEmpty() {
+						logger.Warn("redfish filters don't contain any rules", "file", f)
+					}
+				},
+			)
+			fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", fr))
+
+			fs := filepath.Join(configFolder.Value(), filtersSnmpFile)
+			err = watchFilters(fs, snmp.Update,
+				func(f string) {
+					if snmp.IsEmpty() {
+						logger.Warn("snmp filters don't contain any rules", "file", f)
+					}
+				},
+			)
+			fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", fs))
+
 			registerCredentialsWatchAndRunServer()
 
 			ctx := shutdown.GetContext()
@@ -153,18 +175,14 @@ func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials)
 	server.ListenAndServe()
 }
 
-// registerFiltersWatch watches filters.yaml in the config folder and reloads
-// the filter rules on every change. A missing file is not fatal; an invalid
-// file at startup is.
-func registerFiltersWatch() {
-	file := filepath.Join(configFolder.Value(), filtersFile)
-	fatalOnError(watchFilters(file), fmt.Sprintf("failed to register file watch on %q", file))
-}
-
 // watchFilters loads the filter definition from file into the filters package
 // and keeps it in sync with the file content. If the file does not exist, a
 // warning is logged and no filter rules are loaded.
-func watchFilters(file string) error {
+func watchFilters(
+	file string,
+	update func([]byte) error,
+	warnEmpty func(string),
+) error {
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
 		logger.Warn("filters file not found — no metric rules loaded", "file", file)
 
@@ -174,13 +192,11 @@ func watchFilters(file string) error {
 	return InitFileConfig(
 		file,
 		func(content []byte) error {
-			if err := redfish.Update(content); err != nil {
+			if err := update(content); err != nil {
 				return fmt.Errorf("failed to load filters file: %w", err)
 			}
 
-			if redfish.IsEmpty() {
-				logger.Warn("filters file parsed but contains no metric rules", "file", file)
-			}
+			warnEmpty(file)
 
 			logger.Info("filters loaded", "file", file)
 
