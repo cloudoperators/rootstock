@@ -1,23 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
 # SPDX-License-Identifier: Apache-2.0
-#
-# helm_release.sh — package the rootstock Helm chart and publish it to an OCI
-# registry (GitHub Packages / GHCR by default).
-#
-# The registry push requires an authenticated helm client; run
-# `helm registry login ghcr.io` beforehand. Changed-file validation is assumed
-# to happen in helm-release.yaml.
 set -euo pipefail
 
 # shellcheck source=_helper.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_helper.sh"
 
-# DEBUG toggles log_debug (defined in _helper.sh); exported so the --debug flag
-# assignment below is recognized as used.
-export DEBUG="${DEBUG:-false}"
-
-# --- Static configuration -----------------------------------------------------
 repository="cloudoperators/rootstock"
 chart_name="rootstock"
 
@@ -56,6 +44,8 @@ main() {
   local dry_run="${DRY_RUN:-false}"
   local plain_http="${PLAIN_HTTP:-false}"
   local force="${FORCE:-false}"
+  # Exported so _helper.sh's log_debug and _exec see the --debug override.
+  export DEBUG="${DEBUG:-false}"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -108,7 +98,7 @@ preflight() {
 resolve_version() {
   local version="$1" chart_folder="$2"
   if [[ -z "$version" ]]; then
-    version="$(yq '.version' "${chart_folder}/Chart.yaml")" \
+    _exec_output version yq '.version' "${chart_folder}/Chart.yaml" \
       || die "failed to read .version from ${chart_folder}/Chart.yaml"
   fi
   [[ -n "$version" && "$version" != "null" ]] || die "could not resolve a chart version"
@@ -122,7 +112,9 @@ version_exists() {
   local http_args=()
   [[ "$plain_http" == true ]] && http_args=(--plain-http)
   pulldir="$(mktemp -d "${TMPDIR:-/tmp}/helm-release.XXXXXX")"
-  if helm pull "${oci_path}${chart_name}" --version "${version}" "${http_args[@]}" -d "$pulldir" >/dev/null 2>&1; then
+  # Expected to fail when the version is new, so run directly and silently.
+  if helm pull "${oci_path}${chart_name}" --version "${version}" "${http_args[@]}" \
+    -d "$pulldir" >/dev/null 2>&1; then
     log_debug "existing chart found at ${oci_path}${chart_name}:${version}"
   else
     log_debug "no existing chart at ${oci_path}${chart_name}:${version}"
@@ -138,7 +130,7 @@ package_and_push() {
   [[ "$plain_http" == true ]] && http_args=(--plain-http)
   mkdir -p "$out_dir"
 
-  helm package "$chart_folder" -d "$out_dir" --version "$version" \
+  _exec helm package "$chart_folder" -d "$out_dir" --version "$version" \
     || die "helm package failed"
 
   # helm package writes a deterministic '<chart>-<version>.tgz'.
@@ -151,7 +143,7 @@ package_and_push() {
     return
   fi
 
-  helm push "$pkg" "$oci_path" "${http_args[@]}" \
+  _exec helm push "$pkg" "$oci_path" "${http_args[@]}" \
     || die "helm push to ${oci_path} failed"
   log_info "pushed ${pkg} to ${oci_path}"
 }

@@ -3,101 +3,102 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-
 # shellcheck source=../_helper.sh
-source "${REPO_ROOT}/hack/_helper.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../_helper.sh"
 
-# Defaults — mirror the Makefile variables
-KIND_CLUSTER="${KIND_CLUSTER:-rootstock}"
-CHART_DIR="${REPO_ROOT}/k8s_configuration/chart"
-# Lowercase ${USER}: the dev tag doubles as a Helm chart version, from which
-# Greenhouse derives RFC 1123 (lowercase-only) Kubernetes object names.
-USER_LC="$(printf '%s' "${USER}" | tr '[:upper:]' '[:lower:]')"
-IMAGE="${IMAGE:-ghcr.io/cloudoperators/rootstock:0.0.0-dev-${USER_LC}}"
-# Optional additional Helm values file applied during deploy. Skipped if missing.
-VALUES_FILE="${VALUES_FILE:-${REPO_ROOT}/tmp/local_values.yaml}"
+usage() {
+    cat <<EOF
+Usage: $(basename "${BASH_SOURCE[0]}") [OPTIONS] <command> [args]
 
-# Split IMAGE into repo and tag (colon in the last path segment signals a tag)
-_image_last="${IMAGE##*/}"
-if [[ "${_image_last}" == *:* ]]; then
-    IMAGE_TAG="${IMAGE##*:}"
-    IMAGE_REPO="${IMAGE%:"${IMAGE_TAG}"}"
-else
-    IMAGE_TAG="latest"
-    IMAGE_REPO="${IMAGE}"
-fi
+Manage the local kind cluster for rootstock.
 
-CONTEXT="kind-${KIND_CLUSTER}"
+Commands:
+  create   [NAME]  Create a kind cluster (default: --cluster)
+  delete   [NAME]  Delete a kind cluster (default: --cluster)
+  prepare          Build/load mockup image, ensure namespace, deploy redfish mockup
+  cleanup          Uninstall rootstock and delete its namespace
+  deploy           Load rootstock image and install/upgrade the Helm chart
+  validate         Validate the running deployment via port-forward + probe
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
+Options:
+  --cluster NAME   Kind cluster name (env: KIND_CLUSTER, default: rootstock)
+  --image IMAGE    Rootstock image (env: IMAGE,
+                   default: ghcr.io/cloudoperators/rootstock:0.0.0-dev-\$USER)
+  --values FILE    Extra Helm values for 'deploy'; skipped if missing
+                   (env: VALUES_FILE, default: ./tmp/local_values.yaml)
+  --debug          Log executed commands (env: DEBUG, default: false)
+  -h, --help       Show this help and exit
+EOF
+}
 
 main() {
-    local deployment
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+    CHART_DIR="${REPO_ROOT}/k8s_configuration/chart"
 
-    _exec_output deployment helm template "${CHART_DIR}" --show-only templates/serviceaccount.yaml
-    _exec_output CHART_NAMESPACE "echo '${deployment}' | yq -r '.metadata.namespace'"
-    _exec_output CHART_RELEASE "echo '${deployment}' | yq -r '.metadata.labels.\"app.kubernetes.io/instance\"'"
+    KIND_CLUSTER="${KIND_CLUSTER:-rootstock}"
+    IMAGE="${IMAGE:-ghcr.io/cloudoperators/rootstock:0.0.0-dev-$(lowercase_user)}"
+    VALUES_FILE="${VALUES_FILE:-${REPO_ROOT}/tmp/local_values.yaml}"
+    DEBUG="${DEBUG:-false}"
+
+    local args=()
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --cluster) KIND_CLUSTER="${2:?--cluster requires a value}"; shift 2 ;;
+            --image)   IMAGE="${2:?--image requires a value}"; shift 2 ;;
+            --values)  VALUES_FILE="${2:?--values requires a value}"; shift 2 ;;
+            --debug)   DEBUG=true; shift ;;
+            -h|--help) usage; exit 0 ;;
+            -*)        usage >&2; die "Unknown option: '$1'" ;;
+            *)         args+=("$1"); shift ;;
+        esac
+    done
+    export DEBUG
+    set -- "${args[@]+"${args[@]}"}"
 
     local command="${1:-}"
     shift || true
 
+    CONTEXT="kind-${KIND_CLUSTER}"
+    split_image_ref "${IMAGE}"
+
     case "${command}" in
         create)   cmd_create "$@" ;;
         delete)   cmd_delete "$@" ;;
-        prepare)  cmd_prepare ;;
-        cleanup)  cmd_cleanup ;;
-        deploy)   cmd_deploy "$@" ;;
-        validate) cmd_validate ;;
-        help|--help|-h) usage ;;
-        "")
-            log_error "No command specified."
-            echo >&2
-            usage >&2
-            exit 1
-            ;;
-        *)
-            log_error "Unknown command: '${command}'"
-            echo >&2
-            usage >&2
-            exit 1
-            ;;
+        prepare)  resolve_chart_metadata; cmd_prepare ;;
+        cleanup)  resolve_chart_metadata; cmd_cleanup ;;
+        deploy)   resolve_chart_metadata; cmd_deploy ;;
+        validate) resolve_chart_metadata; cmd_validate ;;
+        help)     usage ;;
+        "")       usage >&2; die "No command specified." ;;
+        *)        usage >&2; die "Unknown command: '${command}'" ;;
     esac
 }
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-usage() {
-    cat <<EOF
-Usage: $(basename "${BASH_SOURCE[0]}") <command> [args]
-
-Commands:
-  create   [NAME]   Create a kind cluster (default: ${KIND_CLUSTER})
-  delete   [NAME]   Delete a kind cluster (default: ${KIND_CLUSTER})
-  prepare           Build/load mockup image, create namespace and credentials secret
-  cleanup           Uninstall rootstock and delete all cluster resources
-  deploy            Build/load rootstock image and install/upgrade the Helm chart
-                    [--values FILE]  Additional Helm values file
-                                     (default: ./tmp/local_values.yaml; skipped if missing)
-  validate          Validate the running rootstock deployment via port-forward + probe
-
-Environment variables (override Makefile defaults):
-  KIND_CLUSTER         Cluster name                          (default: rootstock-local)
-  IMAGE                Container image
-                       (default: ghcr.io/cloudoperators/rootstock:0.0.0-dev-\$USER)
-  VALUES_FILE          Additional Helm values file for 'deploy'
-                       (default: ./tmp/local_values.yaml; skipped if missing)
-EOF
+# Lowercase: the dev tag doubles as a Helm chart version, from which Greenhouse
+# derives RFC 1123 (lowercase-only) Kubernetes object names.
+lowercase_user() {
+    printf '%s' "${USER:-$(id -un)}" | tr '[:upper:]' '[:lower:]'
 }
 
-# ---------------------------------------------------------------------------
-# Commands
-# ---------------------------------------------------------------------------
+# A colon in the last path segment signals a tag (registry ports stay intact).
+split_image_ref() {
+    local image="$1"
+    if [[ "${image##*/}" == *:* ]]; then
+        IMAGE_TAG="${image##*:}"
+        IMAGE_REPO="${image%:"${IMAGE_TAG}"}"
+    else
+        IMAGE_TAG="latest"
+        IMAGE_REPO="${image}"
+    fi
+}
+
+resolve_chart_metadata() {
+    local manifest
+    _exec_output manifest helm template "${CHART_DIR}" --show-only templates/serviceaccount.yaml
+    _exec_output CHART_NAMESPACE yq -r '.metadata.namespace' <<<"${manifest}"
+    _exec_output CHART_RELEASE yq -r '.metadata.labels."app.kubernetes.io/instance"' <<<"${manifest}"
+}
 
 cmd_create() {
     local name="${1:-${KIND_CLUSTER}}"
@@ -150,43 +151,32 @@ cmd_cleanup() {
 }
 
 cmd_deploy() {
-    local values_file="${VALUES_FILE}"
-
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --values) values_file="$2"; shift 2 ;;
-            *) log_error "Unknown deploy option: '$1'"; exit 1 ;;
-        esac
-    done
-
     log_info "Loading '${IMAGE}' into kind cluster '${KIND_CLUSTER}'..."
     _exec kind load docker-image "${IMAGE}" --name "${KIND_CLUSTER}"
 
-    log_info "Installing/upgrading Helm chart '${CHART_RELEASE}'..."
-
     local values_args=()
-    if [[ -f "${values_file}" ]]; then
-        log_info "Using additional values file '${values_file}'."
-        values_args=(--values "${values_file}")
+    if [[ -f "${VALUES_FILE}" ]]; then
+        log_info "Using additional values file '${VALUES_FILE}'."
+        values_args=(--values "${VALUES_FILE}")
     else
-        log_info "Values file '${values_file}' not found — skipping --values."
+        log_info "Values file '${VALUES_FILE}' not found — skipping --values."
     fi
 
+    log_info "Installing/upgrading Helm chart '${CHART_RELEASE}'..."
     _exec helm --kube-context "${CONTEXT}" upgrade --install "${CHART_RELEASE}" "${CHART_DIR}" \
         --namespace "${CHART_NAMESPACE}" --create-namespace \
         --set image.repository="${IMAGE_REPO}" \
         --set image.tag="${IMAGE_TAG}" \
         --set image.pullPolicy=IfNotPresent \
-        "${values_args[@]}" \
+        "${values_args[@]+"${values_args[@]}"}" \
         --wait --timeout 30s
 
     log_info "Rootstock deployed — run 'validate' to probe it."
 }
 
 cmd_validate() {
-    _exec "${SCRIPT_DIR}/verify.sh" "${KIND_CLUSTER}" "${CHART_NAMESPACE}" "${CHART_RELEASE}"
+    _exec "${SCRIPT_DIR}/verify.sh" --cluster "${KIND_CLUSTER}" \
+        --namespace "${CHART_NAMESPACE}" --release "${CHART_RELEASE}"
 }
-
-# ---------------------------------------------------------------------------
 
 main "$@"

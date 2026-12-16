@@ -7,17 +7,20 @@ SPDX-License-Identifier: Apache-2.0
 
 Scripts to manage a local Greenhouse-in-kind environment for rootstock:
 
-| Script            | Purpose                                                                   |
-| ----------------- | ------------------------------------------------------------------------- |
-| `control.sh`      | Lifecycle: create or delete the Greenhouse dev environment                |
-| `start_plugin.sh` | Start: publish the chart, apply the PluginDefinition, assert `READY=True` |
+| Script              | Purpose                                                      |
+| ------------------- | ------------------------------------------------------------ |
+| `control.sh`        | Create or delete the Greenhouse dev environment              |
+| `plugin_control.sh` | Create or delete the rootstock PluginDefinition (and Plugin) |
 
 Makefile targets wrap the scripts:
 
 ```bash
-make greenhouse-create       # control.sh create
-make greenhouse-start-plugin # start_plugin.sh
-make greenhouse-delete       # control.sh delete
+make greenhouse-create        # control.sh create
+make greenhouse-plugin        # plugin_control.sh create
+make greenhouse-plugin-full   # plugin_control.sh create --with-plugin
+make greenhouse-plugin-delete # plugin_control.sh delete
+make greenhouse-up            # greenhouse-create + greenhouse-plugin-full
+make greenhouse-delete        # control.sh delete
 ```
 
 ## Quick start
@@ -26,15 +29,15 @@ make greenhouse-delete       # control.sh delete
 # 1. Bootstrap Greenhouse-in-kind (admin + remote clusters, zot registry, demo org).
 make greenhouse-create
 
-# 2. Start the PluginDefinition (chart-only, no image needed).
-make greenhouse-start-plugin
+# 2. Apply the PluginDefinition (chart only, no image needed).
+make greenhouse-plugin
 
-# 3. Full end-to-end — also deploy a Plugin with full verification.
-#    Build the rootstock image first.
-make docker-build IMAGE="rootstock:$(yq -r '.version' VERSION.yaml)"
-make greenhouse-start-plugin-full
+# 3. Full end-to-end: also deploy the Plugin (needs the image and tmp/local_values.yaml).
+make docker-build
+make greenhouse-plugin-full
 
 # 4. Tear down when done.
+make greenhouse-plugin-delete
 make greenhouse-delete
 ```
 
@@ -43,10 +46,10 @@ make greenhouse-delete
 Bootstraps or tears down the local Greenhouse dev environment.
 
 ```text
-Usage: control.sh <command> [OPTIONS]
+Usage: control.sh [--debug] <command> [OPTIONS]
 
 Commands:
-  create    Bootstrap a local Greenhouse-in-kind environment (clone + make setup).
+  create    Clone Greenhouse and run its make setup targets.
   delete    Delete the kind clusters, registry container, and workdir.
 ```
 
@@ -63,16 +66,17 @@ Runs these steps in order:
 3. **Fetch Greenhouse** — shallow-clones the pinned ref into
    `tmp/greenhouse/setup/`. Reuses an existing clone if it is already at the
    right ref.
-4. **Bootstrap** — runs `make setup-manager setup-demo` inside the Greenhouse
-   clone, bringing up the admin + remote kind clusters, cert-manager, Flux, the
-   Greenhouse manager, the local zot registry, and the demo Organization. The
-   `setup-dashboard` target is skipped — it is not needed for PluginDefinition
-   verification and is flaky locally.
+4. **Bootstrap** — runs the Greenhouse make setup targets (default
+   `setup-manager setup-demo`, see `--setup-targets`) inside the clone, bringing
+   up the admin + remote kind clusters, cert-manager, Flux, the Greenhouse
+   manager, the local zot registry, and the demo Organization. The
+   `setup-dashboard` target is skipped by default — it is not needed for
+   PluginDefinition verification and is flaky locally.
 
 ```bash
 # Override the pinned Greenhouse version:
 GREENHOUSE_REF=v0.18.0 hack/greenhouse/control.sh create
-
+hack/greenhouse/control.sh create --ref v0.18.0
 ```
 
 ### delete
@@ -84,40 +88,63 @@ Deletes both kind clusters, the `registry` Docker container, and the
 hack/greenhouse/control.sh delete
 ```
 
-## start_plugin.sh
+## plugin_control.sh
 
-Starts the rootstock
-[`PluginDefinition`](../../k8s_configuration/plugindefinition.yaml) against a
-running Greenhouse dev environment. Run `control.sh create` first.
-
-### Usage
+Creates or deletes the rootstock
+[`PluginDefinition`](../../k8s_configuration/plugindefinition.yaml) (and
+optionally the `Plugin`) in a running Greenhouse dev environment. Run
+`control.sh create` first.
 
 ```text
-Usage: start_plugin.sh [--with-plugin]
+Usage: plugin_control.sh <create|delete> [OPTIONS]
 ```
+
+### create
 
 Runs these phases in order:
 
 0. **Preflight** — checks required tools (`docker`, `kind`, `kubectl`, `helm`,
    `yq`, `go`, `git`, `jq`), the local registry container, and the source files.
-1. **Publish chart** — packages the rootstock chart at the resolved version and
-   pushes it to the local OCI registry (`oci://localhost:5000/charts`).
-   Invalidates any stale Flux HelmChart cache so re-runs on warm clusters always
-   pull the fresh artifact.
-2. **Apply PluginDefinition** — rewrites a temp copy of `plugindefinition.yaml`
-   to point at the in-cluster registry and pin the chart version, applies it to
-   the demo org namespace, and waits for `READY=True`. This is the primary
-   pass/fail signal.
-3. **Full E2E** _(only with `--with-plugin`)_ — pushes the rootstock image and
-   the test-connection curl image to the registry as OCI artifacts, creates the
-   Redfish `Secret`, applies a normalized `Plugin`, asserts it becomes `Ready`,
-   deploys the bundled DMTF Redfish mockup (unless `TARGET` is set), then
-   port-forwards and asserts `/healthz` and `/probe` emit real metrics.
+1. **Publish chart** — runs `make helm-release` to push the chart at `VERSION`
+   to `oci://localhost:5000/cloudoperators/rootstock/charts`, then invalidates
+   the Flux HelmChart cache so re-runs pull the fresh artifact.
+2. **Apply PluginDefinition** — applies a temp copy of `plugindefinition.yaml`,
+   pointed at the in-cluster registry and pinned to `VERSION`, to the `demo`
+   namespace and waits for `READY=True`. This is the primary pass/fail signal.
+3. **Full E2E** _(only with `--with-plugin`)_:
+   - pushes the rootstock, test-connection (curl), and SNMP exporter images to
+     the registry as OCI artifacts;
+   - waits for the remote cluster to be ready in Greenhouse;
+   - creates the `rootstock-redfish` and `rootstock-snmp-auth` Secrets in the
+     `rootstock` namespace of the remote cluster from `--values`;
+   - applies a temp copy of
+     [`plugin.yaml`](../../k8s_configuration/greenhouse-test/plugin.yaml) with
+     SNMP enabled, forces a HelmRelease rollout, waits for `Ready`, and restarts
+     the deployment to pull the fresh image.
 
-Teardown (workdir + OCI buildx builder) always runs on exit.
+The `/probe` endpoint is not checked (no Redfish target is deployed). Workdir
+and OCI buildx builder are always removed on exit. The committed
+`plugindefinition.yaml` and `plugin.yaml` are **never mutated**.
 
-The committed `plugindefinition.yaml` and `plugin.yaml` are **never mutated** —
-all rewrites happen on temp copies under a `mktemp` directory.
+### delete
+
+Removes the Plugin, PluginDefinition, and Flux HelmChart cache (admin cluster,
+`demo` namespace) and the two credential Secrets (remote cluster, `rootstock`
+namespace).
+
+### Values file (`--with-plugin`)
+
+`tmp/local_values.yaml` supplies the Secret contents:
+
+```yaml
+redfish:
+  access: # required; becomes redfish_pdus.yaml
+    pdu1:
+      username: redfish
+      password: secret
+snmp:
+  auths: {} # optional; falls back to the chart default
+```
 
 ### Why images are pushed to the registry (not `kind load`ed)
 
@@ -134,26 +161,22 @@ port is treated as a plain registry and passes through un-rewritten.
 
 ### control.sh overrides
 
-| Variable         | Default   | Purpose                             |
-| ---------------- | --------- | ----------------------------------- |
-| `GREENHOUSE_REF` | `v0.18.0` | Greenhouse git tag/commit to clone. |
+| Variable                   | Flag              | Default                    | Purpose                             |
+| -------------------------- | ----------------- | -------------------------- | ----------------------------------- |
+| `GREENHOUSE_REF`           | `--ref`           | `v0.18.0`                  | Greenhouse git tag/commit to clone. |
+| `GREENHOUSE_SETUP_TARGETS` | `--setup-targets` | `setup-manager setup-demo` | Greenhouse make targets to run.     |
+| `DEBUG`                    | `--debug`         | `false`                    | Verbose debug logging.              |
 
-### start_plugin.sh overrides
+### plugin_control.sh overrides
 
-| Variable                   | Default                               | Purpose                                                                              |
-| -------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
-| `REGISTRY_HOST`            | `localhost:5000`                      | Registry address reachable from the host (`helm push`).                              |
-| `REGISTRY_INCLUSTER`       | `registry:5000`                       | Registry address reachable from kind nodes / Flux.                                   |
-| `REGISTRY_CHART_REPO`      | `charts`                              | OCI path the chart is pushed under.                                                  |
-| `CHART_VERSION`            | `Chart.yaml .version`                 | Chart version to package/push/test.                                                  |
-| `APP_VERSION`              | `VERSION.yaml .version`               | App/image tag version.                                                               |
-| `ROOTSTOCK_IMAGE`          | `rootstock:<APP_VERSION>`             | Local build tag pushed to the registry for `--with-plugin`.                          |
-| `ROOTSTOCK_REGISTRY_IMAGE` | `registry:5000/rootstock:<tag>`       | In-cluster ref the Plugin/HelmRelease pulls from.                                    |
-| `TESTCONN_SOURCE_IMAGE`    | `curlimages/curl:8.11.1`              | Upstream curl image re-published for the chart's Helm test hook.                     |
-| `TESTCONN_REGISTRY_IMAGE`  | `registry:5000/curlimages/curl:<tag>` | In-cluster ref the test-connection pod pulls from.                                   |
-| `TARGET`                   | bundled DMTF mockup svc               | Redfish endpoint probed under `--with-plugin`; when set, the mockup is not deployed. |
-| `READY_TIMEOUT`            | `60`                                  | Seconds to wait for `READY=True`.                                                    |
-| `POLL_INTERVAL`            | `5`                                   | Seconds between readiness polls.                                                     |
+| Variable         | Flag               | Default                 | Purpose                                      |
+| ---------------- | ------------------ | ----------------------- | -------------------------------------------- |
+| `VERSION`        | `--version`        | `0.0.0-dev-$USER`       | Image tag and Helm chart version (SemVer).   |
+| `READY_TIMEOUT`  | `--ready-timeout`  | `60`                    | Seconds to wait for `READY=True`.            |
+| `POLL_INTERVAL`  | `--poll-interval`  | `5`                     | Seconds between readiness polls.             |
+| `BUILD_PLATFORM` | `--build-platform` | `linux/arm64`           | Platform used when re-publishing images.     |
+| `VALUES_FILE`    | `--values`         | `tmp/local_values.yaml` | Source of the Redfish and SNMP auth Secrets. |
+| `DEBUG`          | `--debug`          | `false`                 | Verbose debug logging.                       |
 
 ## Caveats
 
@@ -163,9 +186,9 @@ port is treated as a plain registry and passes through un-rewritten.
 - **Host port 5000 must be free.** Greenhouse hard-codes the local registry on
   port 5000. On macOS this collides with AirPlay Receiver; the `create` command
   detects this and prints instructions to disable it.
-- **`--with-plugin` requires the rootstock image to exist locally.** Build it
-  first with `make docker-build`. The image tag is derived from `VERSION.yaml`
-  unless `ROOTSTOCK_IMAGE` is set.
-- **`CHART_VERSION` override repackages the current chart source**, not a
-  historical checkout. To reproduce an old chart faithfully, check out the
-  matching git tag first.
+- **`--with-plugin` requires `ghcr.io/cloudoperators/rootstock:<VERSION>`
+  locally.** `make docker-build` builds it with the matching default tag.
+- **`BUILD_PLATFORM` defaults to `linux/arm64`**; set `linux/amd64` on x86
+  hosts.
+- **`VERSION` repackages the current chart source**, not a historical checkout.
+  To reproduce an old chart faithfully, check out the matching git tag first.

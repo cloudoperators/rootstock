@@ -12,8 +12,7 @@
 #   source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../_helper.sh"
 #
 # The guard below makes repeated sourcing a no-op, so scripts that source each
-# other (e.g. greenhouse/plugin_control.sh sourcing greenhouse/control.sh) do
-# not redefine these functions.
+# other do not redefine these functions.
 
 if [ -n "${_ROOTSTOCK_HELPER_SH:-}" ]; then
     return 0
