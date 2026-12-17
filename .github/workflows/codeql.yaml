@@ -11,6 +11,8 @@ permissions: {}
 
 jobs:
   codeql:
+    # Security reporting is only enabled in the upstream repository.
+    if: github.repository == 'cloudoperators/rootstock'
     permissions:
       security-events: write
       actions: read

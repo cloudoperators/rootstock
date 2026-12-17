@@ -39,6 +39,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0 (v2)
+        # The App is only configured upstream; never use it with fork PR code.
+        if: github.repository == 'cloudoperators/rootstock' && github.event.pull_request.head.repo.full_name == github.repository
         id: app-token
         with:
           client-id: ${{ secrets.CLOUDOPERATOR_APP_ID }}
@@ -47,7 +49,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
         with:
           ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || github.ref }}
-          token: ${{ steps.app-token.outputs.token }}
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          persist-credentials: ${{ steps.app-token.outputs.token != '' }}
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (v5)
         with:
@@ -73,7 +76,11 @@ jobs:
         run: make lint-shell
       - name: Lint helm
         run: make lint-helm
+      - name: Check for required linter fixes
+        if: steps.app-token.outputs.token == ''
+        run: git diff --exit-code
       - name: Commit auto-fixes
+        if: steps.app-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
