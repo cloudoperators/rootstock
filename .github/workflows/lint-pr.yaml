@@ -12,6 +12,8 @@ permissions: {}
 
 jobs:
   main:
+    # Forks can exercise performance PRs without upstream title conventions.
+    if: github.repository == 'cloudoperators/rootstock'
     name: Validate PR title
     runs-on: ubuntu-slim
     permissions:

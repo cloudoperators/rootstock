@@ -34,6 +34,8 @@ jobs:
 
   conventions:
     name: Conventions
+    # Forks use the standalone Performance workflow without upstream linting.
+    if: github.repository == 'cloudoperators/rootstock'
     runs-on: ubuntu-latest
     permissions:
       contents: write
