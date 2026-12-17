@@ -50,6 +50,11 @@ and this project adheres to
     [#192](https://github.com/cloudoperators/rootstock/pull/192)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+- 01-01-1970
+  - Scraper implementation
+    [#204](https://github.com/cloudoperators/rootstock/pull/204)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@Frazia04](https://github.com/Frazia04)
 
 ### 🐛 Bug Fixes
 
@@ -225,7 +230,7 @@ and this project adheres to
     [#190](https://github.com/cloudoperators/rootstock/pull/190)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 01-01-1970
+- 17-12-2026
   - tooling: Ensure script conventions for various update scripts
     [#202](https://github.com/cloudoperators/rootstock/pull/202)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
