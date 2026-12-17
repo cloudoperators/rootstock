@@ -43,16 +43,20 @@ func NewScraper(opts ...Option) func(context.Context, *manager.ScrapeJob) (int, 
 	}
 }
 
-// TODO:
-// This is the most basic minimal viable implementation to enable the performance test implementation.
-// Real implementation of the scraper is pending on another branch
+// scrape is the minimal scraper used by performance tests.
+// The production implementation is maintained on another branch.
 func scrape(ctx context.Context, sj *manager.ScrapeJob, client *http.Client) (int, error) {
 	c := metric.CACHE
 
 	address := sj.IP
-	baseURL, err := url.Parse(address)
 
-	sjProtocol := metric.Protocol(sj.Protocol)
+	baseURL, err := url.Parse(address)
+	if err != nil {
+		return 1, fmt.Errorf("couldn't parse target address %q: %w", address, err)
+	}
+
+	sjProtocol := sj.Protocol
+
 	routes, err := redfish.GetRoutes(sjProtocol, sj.Manufacturer)
 	if err != nil {
 		return 1, fmt.Errorf("couldn't get routes from filters: %w", err)
@@ -65,7 +69,7 @@ func scrape(ctx context.Context, sj *manager.ScrapeJob, client *http.Client) (in
 			return 1, fmt.Errorf("couldn't fetch metadata: %w", err)
 		}
 
-		rules, err := redfish.GetRulesByRoute(metric.Protocol(sj.Protocol), sj.Manufacturer, r)
+		rules, err := redfish.GetRulesByRoute(sjProtocol, sj.Manufacturer, r)
 		if err != nil {
 			return 1, fmt.Errorf("couldn't get rule from route: %w", err)
 		}
@@ -79,19 +83,20 @@ func scrape(ctx context.Context, sj *manager.ScrapeJob, client *http.Client) (in
 
 			// apply rule, construct metric
 			now := time.Now()
-			metric, err := rule.Apply(jsonResult, r, &now, meta)
+
+			result, err := rule.Apply(jsonResult, r, &now, meta)
 			if err != nil {
 				return 1, fmt.Errorf("couldn't apply rule %q for route %q: %w", rule.Key, r, err)
 			}
 
-			c.Upsert(metric)
+			c.Upsert(result)
 		}
 	}
 
 	return 0, nil
 }
 
-// TODO see `Scrape()` comment
+// fetchOneMeta retrieves metadata for the minimal performance-test scraper.
 func fetchOneMeta(
 	ctx context.Context,
 	client *http.Client,
@@ -117,7 +122,7 @@ func fetchOneMeta(
 	return meta, nil
 }
 
-// TODO see `Scrape()` comment
+// fetchJSON retrieves a JSON response and drains its body for connection reuse.
 func fetchJSON(
 	ctx context.Context,
 	client *http.Client,
@@ -126,11 +131,8 @@ func fetchJSON(
 ) (raw json.RawMessage, err error) {
 	// build request
 	requestURL := baseURL.JoinPath(route).String()
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		requestURL,
-		nil)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't build request %q: %w", requestURL, err)
 	}
@@ -148,7 +150,13 @@ func fetchJSON(
 	}
 
 	// return raw json
-	json.NewDecoder(res.Body).Decode(&raw)
-	io.Copy(io.Discard, res.Body)
+	if err := json.NewDecoder(res.Body).Decode(&raw); err != nil {
+		return nil, fmt.Errorf("couldn't decode response from %q: %w", requestURL, err)
+	}
+
+	if _, err := io.Copy(io.Discard, res.Body); err != nil {
+		return nil, fmt.Errorf("couldn't drain response from %q: %w", requestURL, err)
+	}
+
 	return raw, nil
 }

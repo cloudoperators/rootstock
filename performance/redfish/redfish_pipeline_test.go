@@ -12,11 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	redfishfilters "github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/manager"
 	"github.com/cloudoperators/rootstock/internal/redfish"
 	"github.com/cloudoperators/rootstock/performance/internal/pdumock"
-	"github.com/stretchr/testify/assert"
 )
 
 func BenchmarkRedfishPipeline(b *testing.B) {
@@ -38,7 +39,7 @@ func BenchmarkRedfishPipeline(b *testing.B) {
 
 	// initialize global scrape rules
 	err := redfishfilters.Update([]byte(rule))
-	assert.Nil(b, err, "Rule initialization error.")
+	require.NoError(b, err, "Rule initialization error.")
 
 	for _, scenario := range scenarios {
 		b.Run(fmt.Sprintf("mockPDUs=%d", scenario.mockPDUs), func(b *testing.B) {
@@ -58,6 +59,8 @@ func BenchmarkRedfishPipeline(b *testing.B) {
 // scrapeAll is the measured unit of work: it spreads b.N scrapes over the mock PDUs using scrapeWorkers
 // concurrent workers (times GOMAXPROCS).
 func scrapeAll(b *testing.B, pdus *mockPDUServers, scrapeWorkers int) {
+	b.Helper()
+
 	const scrapeTimeout = 30 * time.Second
 
 	ctx := b.Context()
@@ -83,7 +86,9 @@ func scrapeAll(b *testing.B, pdus *mockPDUServers, scrapeWorkers int) {
 
 			scrapeCtx, cancel := context.WithTimeout(ctx, scrapeTimeout)
 			_, err := pdus.scrape(scrapeCtx, &job)
+
 			cancel()
+
 			if err != nil {
 				b.Errorf("Redfish scrape failed: %v", err)
 				return
