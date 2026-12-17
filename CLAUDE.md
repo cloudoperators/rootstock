@@ -180,6 +180,19 @@ Integration tests require the DMTF Redfish mockup server and are tagged
 container via `hack/mockup-start.sh`. The PDU mockup data lives in
 `testdata/pdu-mockup/`.
 
+## Comments and documentation
+
+Applies to all languages and all docs (Go, shell, YAML, Makefile, Markdown, Helm
+templates, etc.).
+
+- **Prefer names over comments.** Use descriptive function and variable names
+  instead of comments where possible. Extract a well-named helper rather than
+  commenting a block.
+- **Comments are short.** One line where possible. State _why_, not _what_.
+  Never restate the code. No word sprawl.
+- **Docs are short.** Lead with the essential fact or command. Use lists and
+  code blocks over prose. Cut filler, repetition, and hedging. No word sprawl.
+
 ## Go test conventions
 
 Tests must use `github.com/stretchr/testify/assert` (and `require` where
