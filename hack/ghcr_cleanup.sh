@@ -35,16 +35,6 @@ At least one of --delete-tag, --delete-tag-glob, or --delete-untagged is require
 EOF
 }
 
-# Manifest media types accepted when reading manifests from the registry.
-MANIFEST_ACCEPT="application/vnd.oci.image.index.v1+json"
-MANIFEST_ACCEPT+=",application/vnd.oci.image.manifest.v1+json"
-MANIFEST_ACCEPT+=",application/vnd.docker.distribution.manifest.list.v2+json"
-MANIFEST_ACCEPT+=",application/vnd.docker.distribution.manifest.v2+json"
-
-# Tags written by cosign: the OCI referrers tag schema "sha256-<hex>" (cosign
-# v3) and the legacy "sha256-<hex>.sig|.att|.sbom" tags (cosign v2).
-REFERRER_TAG_REGEX='^sha256-(?<hex>[0-9a-f]{64})(\.(sig|att|sbom))?$'
-
 main() {
   local owner="${OWNER:-${GITHUB_REPOSITORY_OWNER:-}}"
   local package="${PACKAGE:-}"
