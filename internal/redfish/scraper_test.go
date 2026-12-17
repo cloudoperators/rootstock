@@ -22,10 +22,18 @@ import (
 	"github.com/cloudoperators/rootstock/pkg/log"
 )
 
-// newTestDevice starts a TLS test server that serves responses for the given
-// paths, fails the paths in failures with the given HTTP status code, and
-// returns 404 for everything else. It returns a scraper bound to that server.
+// newTestDevice returns a scraper bound to a [newTestServer].
 func newTestDevice(t *testing.T, responses map[string]json.RawMessage, failures map[string]int) *scraper {
+	t.Helper()
+
+	return newTestScraper(t, newTestServer(t, responses, failures).Listener.Addr().String())
+}
+
+// newTestServer starts a TLS test server that serves responses for the given
+// paths, fails the paths in failures with the given HTTP status code, and
+// returns 404 for everything else. TLS is required because the scraper
+// hardcodes "https://"; the client's InsecureSkipVerify accepts the test cert.
+func newTestServer(t *testing.T, responses map[string]json.RawMessage, failures map[string]int) *httptest.Server {
 	t.Helper()
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +52,7 @@ func newTestDevice(t *testing.T, responses map[string]json.RawMessage, failures 
 	}))
 	t.Cleanup(server.Close)
 
-	return newTestScraper(t, server.Listener.Addr().String())
+	return server
 }
 
 // newTestScraper returns a scraper bound to the device at ip.
@@ -70,9 +78,9 @@ func mustJSON(v any) json.RawMessage {
 	return b
 }
 
-// --- extractMemberURLs ---
+// --- fetchMemberURLs ---
 
-func TestExtractMemberURLs(t *testing.T) {
+func TestFetchMemberURLs(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -112,6 +120,18 @@ func TestExtractMemberURLs(t *testing.T) {
 			want: []string{"/Members/1"},
 		},
 		{
+			name: "fallback scan collects every vendor-specific array key",
+			doc: map[string]any{
+				"Branches": []any{
+					map[string]any{"@odata.id": "/Branches/A"},
+				},
+				"Outlets": []any{
+					map[string]any{"@odata.id": "/Outlets/1"},
+				},
+			},
+			want: []string{"/Branches/A", "/Outlets/1"},
+		},
+		{
 			name: "empty document returns no members",
 			doc:  map[string]any{},
 			want: []string{},
@@ -135,32 +155,10 @@ func TestExtractMemberURLs(t *testing.T) {
 
 			got, err := s.fetchMemberURLs(context.Background(), path)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
+			// The fallback scan iterates a map, so member order is not stable.
+			assert.ElementsMatch(t, tc.want, got)
 		})
 	}
-}
-
-// TestExtractMemberURLs_MultipleVendorKeys verifies that the fallback scan
-// collects URLs from every matching array field, not just the first one found.
-func TestExtractMemberURLs_MultipleVendorKeys(t *testing.T) {
-	t.Parallel()
-
-	const path = "/redfish/v1/PowerEquipment/RackPDUs"
-
-	doc := map[string]any{
-		"Branches": []any{
-			map[string]any{"@odata.id": "/Branches/A"},
-		},
-		"Outlets": []any{
-			map[string]any{"@odata.id": "/Outlets/1"},
-		},
-	}
-
-	s := newTestDevice(t, map[string]json.RawMessage{path: mustJSON(doc)}, nil)
-
-	got, err := s.fetchMemberURLs(context.Background(), path)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"/Branches/A", "/Outlets/1"}, got)
 }
 
 // --- findMeta ---
@@ -217,9 +215,9 @@ func TestFindMeta(t *testing.T) {
 	}
 }
 
-// --- resolvePattern ---
+// --- resolveWildcards ---
 
-func TestResolvePattern(t *testing.T) {
+func TestResolveWildcards(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -403,9 +401,12 @@ func TestGet(t *testing.T) {
 	}
 }
 
-// --- Scraper (end-to-end) ---
+// --- Scrape (end-to-end) ---
 
-const scraperFilterContent = `filters:
+const (
+	rackPDUs = "/redfish/v1/PowerEquipment/RackPDUs"
+
+	scraperFilterContent = `filters:
   redfish:
     Panduit:
       metadata: /redfish/v1/PowerEquipment/RackPDUs/#
@@ -418,6 +419,34 @@ const scraperFilterContent = `filters:
             labels:
               uri: ."@odata.id"
 `
+)
+
+type testPDU struct {
+	name   string
+	serial string
+	watts  float64
+}
+
+// pduResponses returns the Redfish documents for a RackPDUs collection holding
+// pdus, numbered from 1, each with a metadata and a Metrics document.
+func pduResponses(pdus ...testPDU) map[string]json.RawMessage {
+	res := make(map[string]json.RawMessage, 2*len(pdus)+1)
+	members := make([]any, 0, len(pdus))
+
+	for i, p := range pdus {
+		u := fmt.Sprintf("%s/%d", rackPDUs, i+1)
+		members = append(members, map[string]any{"@odata.id": u})
+		res[u] = mustJSON(map[string]any{"Manufacturer": "Panduit", "Name": p.name, "SerialNumber": p.serial})
+		res[u+"/Metrics"] = mustJSON(map[string]any{
+			"@odata.id":  u + "/Metrics",
+			"PowerWatts": map[string]any{"Reading": p.watts},
+		})
+	}
+
+	res[rackPDUs] = mustJSON(map[string]any{"Members": members})
+
+	return res
+}
 
 // resetSingletonCache returns the process-wide metric cache singleton, emptied
 // before and after the test so that sequential tests do not observe each
@@ -440,351 +469,162 @@ func clearCache(t *testing.T, c metric.Cache) {
 	}
 }
 
-// newScraperTestServer returns a TLS [httptest.Server] serving the minimum set of
-// Redfish endpoints the scraper will call. TLS is required because Scrape
-// hardcodes "https://"; the client's InsecureSkipVerify accepts the test cert.
-func newScraperTestServer(t *testing.T) *httptest.Server {
-	t.Helper()
-
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Members":[{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1"}]}`)
-	})
-
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Manufacturer":"Panduit","Name":"PDU-1","SerialNumber":"SN001"}`)
-	})
-
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1/Metrics", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w,
-			`{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1/Metrics","Id":"Metrics","PowerWatts":{"Reading":1234.5}}`,
-		)
-	})
-
-	return httptest.NewTLSServer(mux)
-}
-
-func TestScrape_Success(t *testing.T) {
-	// Not parallel: redfish.Update writes to package-level state.
-	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
-
-	server := newScraperTestServer(t)
-	defer server.Close()
-
-	cache := resetSingletonCache(t)
-	s := New(log.NewMockLogger(), 5*time.Second)
-
-	statusCode, err := s.Scrape(context.Background(), &manager.ScrapeJob{
-		IP:           server.Listener.Addr().String(),
-		Username:     "admin",
-		Password:     "password",
-		Protocol:     "redfish",
-		Manufacturer: "Panduit",
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, statusCode)
-
-	metrics := cache.GetAll()
-	assert.Len(t, metrics, 1, "expected exactly one metric (power_watts) in cache")
-}
-
-func TestScrape_UnknownManufacturer(t *testing.T) {
-	// Not parallel: redfish.Update writes to package-level state.
-	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
-
-	server := newScraperTestServer(t)
-	defer server.Close()
-
-	cache := resetSingletonCache(t)
-	s := New(log.NewMockLogger(), 5*time.Second)
-
-	_, err := s.Scrape(context.Background(), &manager.ScrapeJob{
-		IP:           server.Listener.Addr().String(),
-		Username:     "admin",
-		Password:     "password",
-		Protocol:     "redfish",
-		Manufacturer: "UnknownVendor",
-	})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "get meta route")
-	assert.Empty(t, cache.GetAll(), "a failed scrape must not write to the cache")
-}
-
-func TestScrape_MetadataFetchFails(t *testing.T) {
-	// Not parallel: redfish.Update writes to package-level state.
-	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
-
-	mux := http.NewServeMux()
-
-	// Collection lists the PDU but fetching the PDU root returns 403.
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Members":[{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1"}]}`)
-	})
-
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1", func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-	})
-
-	server := httptest.NewTLSServer(mux)
-	defer server.Close()
-
-	cache := resetSingletonCache(t)
-	s := New(log.NewMockLogger(), 5*time.Second)
-
-	_, err := s.Scrape(context.Background(), &manager.ScrapeJob{
-		IP:           server.Listener.Addr().String(),
-		Username:     "admin",
-		Password:     "password",
-		Protocol:     "redfish",
-		Manufacturer: "Panduit",
-	})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no metadata fetched")
-	assert.Empty(t, cache.GetAll(), "a failed scrape must not write to the cache")
-}
-
-func TestScrape_TwoPDUsProduceDistinctMetrics(t *testing.T) {
-	// Not parallel: redfish.Update writes to package-level state.
-	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
-
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w,
-			`{"Members":[{"@odata.id":%q},{"@odata.id":%q}]}`,
-			"/redfish/v1/PowerEquipment/RackPDUs/1",
-			"/redfish/v1/PowerEquipment/RackPDUs/2",
-		)
-	})
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Manufacturer":"Panduit","Name":"PDU-A","SerialNumber":"SN001"}`)
-	})
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/2", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Manufacturer":"Panduit","Name":"PDU-B","SerialNumber":"SN002"}`)
-	})
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1/Metrics", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/1/Metrics","PowerWatts":{"Reading":1234.5}}`)
-	})
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/2/Metrics", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/2/Metrics","PowerWatts":{"Reading":567.8}}`)
-	})
-
-	server := httptest.NewTLSServer(mux)
-	defer server.Close()
-
-	cache := resetSingletonCache(t)
-	s := New(log.NewMockLogger(), 5*time.Second)
-
-	statusCode, err := s.Scrape(context.Background(), &manager.ScrapeJob{
-		IP:           server.Listener.Addr().String(),
-		Username:     "admin",
-		Password:     "password",
-		Protocol:     "redfish",
-		Manufacturer: "Panduit",
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, statusCode)
-
-	metrics := cache.GetAll()
-	require.Len(t, metrics, 2, "expected one metric per PDU")
-
-	// Verify the two metrics carry distinct resolved route labels (per-PDU isolation).
-	routes := make(map[string]bool, 2)
-	for _, m := range metrics {
-		routes[m.Read().Labels["route"]] = true
-	}
-
-	assert.Equal(t, map[string]bool{
-		"/redfish/v1/PowerEquipment/RackPDUs/1/Metrics": true,
-		"/redfish/v1/PowerEquipment/RackPDUs/2/Metrics": true,
-	}, routes)
-}
-
-func TestScrape_MetricLabels(t *testing.T) {
-	// Not parallel: redfish.Update writes to package-level state.
-	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
-
-	server := newScraperTestServer(t)
-	defer server.Close()
-
-	cache := resetSingletonCache(t)
-	s := New(log.NewMockLogger(), 5*time.Second)
-
-	_, err := s.Scrape(context.Background(), &manager.ScrapeJob{
-		IP:           server.Listener.Addr().String(),
-		Username:     "admin",
-		Password:     "password",
-		Protocol:     "redfish",
-		Manufacturer: "Panduit",
-	})
-	require.NoError(t, err)
-
-	metrics := cache.GetAll()
-	require.Len(t, metrics, 1)
-
-	var rm metric.ReadMetric
-	for _, m := range metrics {
-		rm = m.Read()
-	}
-
-	assert.Equal(t, "power_watts", rm.Key)
-	assert.InEpsilon(t, 1234.5, rm.Value, 1e-9)
-
-	// Origin labels — injected by injectOriginLabels, route overwritten by rule.Apply.
-	assert.Equal(t, "redfish", rm.Labels["protocol"])
-	assert.Equal(t, "Panduit", rm.Labels["manufacturer"])
-	assert.Equal(t, "/redfish/v1/PowerEquipment/RackPDUs/1/Metrics", rm.Labels["route"])
-
-	// Content labels — resolved from the JSON document by the rule.
-	assert.Equal(t, "/redfish/v1/PowerEquipment/RackPDUs/1/Metrics", rm.Labels["uri"])
-
-	// Device labels — merged from the PDU metadata document.
-	assert.Equal(t, "PDU-1", rm.Labels["deviceName"])
-	assert.Equal(t, "SN001", rm.Labels["serialNumber"])
-	assert.Equal(t, server.Listener.Addr().String(), rm.Labels["deviceIP"])
-}
-
-func TestScrape_SecondScrapeNoDuplicates(t *testing.T) {
-	// Not parallel: redfish.Update writes to package-level state.
-	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
-
-	server := newScraperTestServer(t)
-	defer server.Close()
-
-	cache := resetSingletonCache(t)
-	s := New(log.NewMockLogger(), 5*time.Second)
-
-	job := &manager.ScrapeJob{
-		IP:           server.Listener.Addr().String(),
-		Username:     "admin",
-		Password:     "password",
-		Protocol:     "redfish",
-		Manufacturer: "Panduit",
-	}
-
-	_, err := s.Scrape(context.Background(), job)
-	require.NoError(t, err)
-	assert.Len(t, cache.GetAll(), 1, "first scrape must create exactly one metric")
-
-	_, err = s.Scrape(context.Background(), job)
-	require.NoError(t, err)
-	assert.Len(t, cache.GetAll(), 1, "second scrape must not create a duplicate")
-}
-
-func TestScrape_DataFetchFails_OtherPDUSucceeds(t *testing.T) {
-	// Not parallel: redfish.Update writes to package-level state.
-	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
-
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"Members":[{"@odata.id":%q},{"@odata.id":%q}]}`,
-			"/redfish/v1/PowerEquipment/RackPDUs/1",
-			"/redfish/v1/PowerEquipment/RackPDUs/2",
-		)
-	})
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Manufacturer":"Panduit","Name":"PDU-A","SerialNumber":"SN001"}`)
-	})
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/2", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Manufacturer":"Panduit","Name":"PDU-B","SerialNumber":"SN002"}`)
-	})
-	// PDU-1 Metrics returns 503 — scraper must skip and continue.
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/1/Metrics", func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
-	})
-	mux.HandleFunc("/redfish/v1/PowerEquipment/RackPDUs/2/Metrics", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"@odata.id":"/redfish/v1/PowerEquipment/RackPDUs/2/Metrics","PowerWatts":{"Reading":567.8}}`)
-	})
-
-	server := httptest.NewTLSServer(mux)
-	defer server.Close()
-
-	cache := resetSingletonCache(t)
-	s := New(log.NewMockLogger(), 5*time.Second)
-
-	statusCode, err := s.Scrape(context.Background(), &manager.ScrapeJob{
-		IP:           server.Listener.Addr().String(),
-		Username:     "admin",
-		Password:     "password",
-		Protocol:     "redfish",
-		Manufacturer: "Panduit",
-	})
-
-	// A partial data failure must not fail the whole scrape.
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, statusCode)
-
-	metrics := cache.GetAll()
-	require.Len(t, metrics, 1, "only the healthy PDU should produce a metric")
-
-	for _, m := range metrics {
-		assert.Equal(t, "/redfish/v1/PowerEquipment/RackPDUs/2/Metrics", m.Read().Labels["route"])
-	}
-}
-
-func TestScrape_WithCache(t *testing.T) {
+func TestScrape(t *testing.T) {
 	// Not parallel: redfish.Update writes to package-level state and the
 	// singleton cache is shared.
 	require.NoError(t, redfish.Update([]byte(scraperFilterContent)))
 
-	server := newScraperTestServer(t)
-	defer server.Close()
+	onePDU := pduResponses(testPDU{name: "PDU-1", serial: "SN001", watts: 1234.5})
+	twoPDUs := pduResponses(
+		testPDU{name: "PDU-A", serial: "SN001", watts: 1234.5},
+		testPDU{name: "PDU-B", serial: "SN002", watts: 567.8},
+	)
 
 	tests := []struct {
-		name          string
-		cache         metric.Cache
-		wantSingleton int
-		wantIsolated  int
+		name string
+
+		manufacturer string
+		nilJob       bool
+
+		responses map[string]json.RawMessage
+		failures  map[string]int
+		scrapes   int
+		withCache bool
+
+		wantErr     string
+		wantMetrics map[string]float64
+		wantLabels  map[string]string
 	}{
 		{
-			name:          "default writes into the singleton cache",
-			wantSingleton: 1,
+			name:         "single PDU produces one metric with origin, content and device labels",
+			manufacturer: "Panduit",
+			responses:    onePDU,
+			wantMetrics:  map[string]float64{rackPDUs + "/1/Metrics": 1234.5},
+			wantLabels: map[string]string{
+				"protocol":     "redfish",
+				"manufacturer": "Panduit",
+				"uri":          rackPDUs + "/1/Metrics",
+				"deviceName":   "PDU-1",
+				"serialNumber": "SN001",
+			},
+		},
+		{
+			name:         "two PDUs produce distinct metrics",
+			manufacturer: "Panduit",
+			responses:    twoPDUs,
+			wantMetrics: map[string]float64{
+				rackPDUs + "/1/Metrics": 1234.5,
+				rackPDUs + "/2/Metrics": 567.8,
+			},
+		},
+		{
+			name:         "repeated scrapes do not create duplicates",
+			manufacturer: "Panduit",
+			responses:    onePDU,
+			scrapes:      2,
+			wantMetrics:  map[string]float64{rackPDUs + "/1/Metrics": 1234.5},
+		},
+		{
+			name:         "data fetch failure on one PDU does not fail the scrape",
+			manufacturer: "Panduit",
+			responses:    twoPDUs,
+			failures:     map[string]int{rackPDUs + "/1/Metrics": http.StatusServiceUnavailable},
+			wantMetrics:  map[string]float64{rackPDUs + "/2/Metrics": 567.8},
 		},
 		{
 			name:         "WithCache writes into the given cache only",
-			cache:        metric.NewCache(),
-			wantIsolated: 1,
+			manufacturer: "Panduit",
+			responses:    onePDU,
+			withCache:    true,
+			wantMetrics:  map[string]float64{rackPDUs + "/1/Metrics": 1234.5},
+		},
+		{
+			name:         "unknown manufacturer fails without writing metrics",
+			manufacturer: "UnknownVendor",
+			responses:    onePDU,
+			wantErr:      "get meta route",
+		},
+		{
+			name:         "metadata fetch failure fails without writing metrics",
+			manufacturer: "Panduit",
+			responses:    onePDU,
+			failures:     map[string]int{rackPDUs + "/1": http.StatusForbidden},
+			wantErr:      "no metadata fetched",
+		},
+		{
+			name:    "nil job is rejected",
+			nilJob:  true,
+			wantErr: "must not be nil",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			singleton := resetSingletonCache(t)
+			addr := newTestServer(t, tc.responses, tc.failures).Listener.Addr().String()
+
+			target := singleton
 
 			var opts []Option
-			if tc.cache != nil {
-				opts = append(opts, WithCache(tc.cache))
+
+			if tc.withCache {
+				target = metric.NewCache()
+				opts = append(opts, WithCache(target))
+			}
+
+			var job *manager.ScrapeJob
+			if !tc.nilJob {
+				job = &manager.ScrapeJob{
+					IP:           addr,
+					Username:     "admin",
+					Password:     "password",
+					Protocol:     metric.Redfish,
+					Manufacturer: tc.manufacturer,
+				}
 			}
 
 			s := New(log.NewMockLogger(), 5*time.Second, opts...)
 
-			_, err := s.Scrape(context.Background(), &manager.ScrapeJob{
-				IP:           server.Listener.Addr().String(),
-				Username:     "admin",
-				Password:     "password",
-				Protocol:     metric.Redfish,
-				Manufacturer: "Panduit",
-			})
-			require.NoError(t, err)
+			var (
+				status int
+				err    error
+			)
 
-			assert.Len(t, singleton.GetAll(), tc.wantSingleton)
+			for range max(tc.scrapes, 1) {
+				status, err = s.Scrape(context.Background(), job)
+			}
 
-			if tc.cache != nil {
-				assert.Len(t, tc.cache.GetAll(), tc.wantIsolated)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusOK, status)
+			}
+
+			got := make(map[string]float64)
+
+			for _, m := range target.GetAll() {
+				rm := m.Read()
+				assert.Equal(t, "power_watts", rm.Key)
+				assert.Equal(t, addr, rm.Labels["deviceIP"])
+
+				for k, v := range tc.wantLabels {
+					assert.Equal(t, v, rm.Labels[k], "label %q", k)
+				}
+
+				got[rm.Labels["route"]] = rm.Value
+			}
+
+			require.Len(t, got, len(tc.wantMetrics))
+
+			for route, want := range tc.wantMetrics {
+				assert.InDelta(t, want, got[route], 1e-9, "route %q", route)
+			}
+
+			if tc.withCache {
+				assert.Empty(t, singleton.GetAll(), "WithCache must not write to the singleton")
 			}
 		})
 	}
-}
-
-func TestScrape_NilJob(t *testing.T) {
-	t.Parallel()
-
-	_, err := New(log.NewMockLogger(), time.Second).Scrape(context.Background(), nil)
-	require.Error(t, err)
 }
