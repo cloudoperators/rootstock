@@ -13,28 +13,15 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/cloudoperators/rootstock/internal/shutdown"
+	"github.com/cloudoperators/rootstock/pkg/log"
 )
 
 const (
 	fmtEnvVars = "%s (env: %q)"
 )
 
-// NewParameter creates a cli parameter instance.
-//
-//   - relativeKey: dot-separated configKey of the parameter in config file. Per default this value
-//     is assumed to be relative and the clis default root-level key is added.
-//     If the WithBaseKey method is called, this key is relative to the specified base-key.
-//
-//     E.g. root-level key: "operator" and relative RelativeName: "log.level"
-//     then the path in config-file is: ".operator.log.level"
-//
-//   - envVar: environment variable name of the parameter (per convention capitalized)
-//
-//   - cliFlag: cli parameter name (without dashes)
-//
-//   - usage: description of the parameter (showing up in tool tip)
-//
-//   - defaultValue: default value of the parameter if not set in config, envVar or via cliFlag
+// NewParameter binds a config key, env var and CLI flag (without dashes) to one value.
+// relativeKey is prefixed with the CLI root key, or with the base key if WithBaseKey is set.
 func NewParameter[T int | bool | string](
 	relativeKey, envVar, cliFlag, usage string, defaultValue T,
 ) CLIParameter[T] {
@@ -48,42 +35,27 @@ func NewParameter[T int | bool | string](
 }
 
 type CLIParameter[T int | bool | string] interface {
-	// returns the full dot-separated configKey of the parameter (including base key)
+	// Key returns the full dot-separated config key.
 	Key() string
-	// sets a base key in the config file for this parameter
+	// WithBaseKey makes the key relative to base instead of the CLI root key.
 	WithBaseKey(base string) CLIParameter[T]
-	// sets a 1 character cli shorthand (without dash)
+	// WithShorthand sets a one-letter flag alias (without dash).
 	WithShorthand(shorthand string) CLIParameter[T]
-	// overwrites the usage field of the cli parameter
+	// WithUsage overrides the flag help text.
 	WithUsage(usage string) CLIParameter[T]
-	// Overwrites the default value in the cli parameter
+	// WithDefault overrides the fallback value.
 	WithDefault(defaultValue T) CLIParameter[T]
-	// returns the value associated with the cli parameter
-	// (first match from cli-parameter, environment-var, config file, default)
+	// Value resolves by precedence: set, flag, env var, config file, default.
 	Value() T
-	// Registers the defined cli parameter with the given cobra flagset
+	// Register adds the flag to fs and binds it and the env var to the config key.
 	Register(fs *pflag.FlagSet)
 }
 
-// parameter is the configuration input for registering a new comandline parameter.
 type parameter[T int | bool | string] struct {
-	// dot-separated configKey of the parameter in config file. Per default this value
-	// is assumed to be relative and the clis default root-level key is added.
-	// If the WithBaseKey method is called, this key is relative to the specified base-key.
-	//
-	// E.g. root-level key: "operator" and relative RelativeName: "log.level"
-	// then the path in config-file is: ".operator.log.level"
-	relativeKey string
-	// environment variable name of the parameter (per convention capitalized)
-	envVar string
-	// cli parameter name (without dashes)
-	cliFlag string
-	// // 1 letter shorthand (without dashes) for the cli parameter. Will only be set
-	// // if non-empty
-	// CliShorthand string
-	// description of the parameter (showing up in tool tip)
-	usage string
-	// default value of the parameter if not set elsewhere
+	relativeKey  string
+	envVar       string
+	cliFlag      string
+	usage        string
 	defaultValue T
 
 	baseKey      string
@@ -141,36 +113,16 @@ func (p parameter[T]) Value() T {
 }
 
 func (p parameter[T]) Register(fs *pflag.FlagSet) {
-	if p.cliShorthand == "" {
-		switch defaultVal := any(p.defaultValue).(type) {
-		case string:
-			fs.StringVar(new(string), p.cliFlag, defaultVal, fmt.Sprintf(fmtEnvVars, p.usage, p.envVar))
-		case int:
-			fs.IntVar(new(int), p.cliFlag, defaultVal, fmt.Sprintf(fmtEnvVars, p.usage, p.envVar))
-		case bool:
-			fs.BoolVar(new(bool), p.cliFlag, defaultVal, fmt.Sprintf(fmtEnvVars, p.usage, p.envVar))
-		}
-	} else {
-		switch defaultVal := any(p.defaultValue).(type) {
-		case string:
-			fs.StringVarP(
-				new(string),
-				p.cliFlag, p.cliShorthand, defaultVal,
-				fmt.Sprintf(fmtEnvVars, p.usage, p.envVar),
-			)
-		case int:
-			fs.IntVarP(
-				new(int),
-				p.cliFlag, p.cliShorthand, defaultVal,
-				fmt.Sprintf(fmtEnvVars, p.usage, p.envVar),
-			)
-		case bool:
-			fs.BoolVarP(
-				new(bool),
-				p.cliFlag, p.cliShorthand, defaultVal,
-				fmt.Sprintf(fmtEnvVars, p.usage, p.envVar),
-			)
-		}
+	usage := fmt.Sprintf(fmtEnvVars, p.usage, p.envVar)
+
+	// An empty shorthand registers no alias.
+	switch defaultVal := any(p.defaultValue).(type) {
+	case string:
+		fs.StringVarP(new(string), p.cliFlag, p.cliShorthand, defaultVal, usage)
+	case int:
+		fs.IntVarP(new(int), p.cliFlag, p.cliShorthand, defaultVal, usage)
+	case bool:
+		fs.BoolVarP(new(bool), p.cliFlag, p.cliShorthand, defaultVal, usage)
 	}
 
 	cobra.CheckErr(viper.BindEnv(p.Key(), p.envVar))
@@ -182,12 +134,12 @@ func fatalOnError(err error, msg string) {
 		return
 	}
 
-	logger.Error(msg, "err", err)
+	logger.Error(msg, log.KeyError, err)
 	shutdown.StopNow()
 }
 
+// Swapped in tests.
 var (
-	// Used for monkey patching in tests.
 	mkdir = os.Mkdir
 	isDir = checkDir
 )

@@ -32,8 +32,7 @@ func TestNew(t *testing.T) {
 		name  string
 		input input
 		want  ReadMetric
-		// wantNowTimestamp asserts the metric timestamp defaults to the current
-		// time when no explicit timestamp is supplied.
+		// wantNowTimestamp replaces the exact timestamp check, which is non-deterministic.
 		wantNowTimestamp bool
 	}{
 		{
@@ -156,9 +155,6 @@ func TestNew(t *testing.T) {
 					DeviceIP:     "10.0.0.7",
 					Protocol:     Redfish,
 					Manufacturer: "PANDUIT",
-					// EquipmentType, Name, FirmwareVersion, Model and SerialNumber
-					// are empty and must not appear in the merged labels, leaving the
-					// base "model" label untouched.
 				},
 			},
 			want: ReadMetric{
@@ -168,8 +164,8 @@ func TestNew(t *testing.T) {
 				Help:  "help",
 				Labels: map[string]string{
 					"id":           "1",
-					"manufacturer": "PANDUIT", // overridden by metadata
-					"model":        "legacy",  // kept, metadata Model was empty
+					"manufacturer": "PANDUIT",
+					"model":        "legacy", // empty metadata Model must not override
 					"deviceIP":     "10.0.0.7",
 					"protocol":     "redfish",
 				},
@@ -463,8 +459,6 @@ func TestMetricRead(t *testing.T) {
 	}
 }
 
-// readMetric extracts the value, label set and (optional) timestamp from a
-// prometheus.Metric so assertions can be made against it.
 func readMetric(t *testing.T, m prometheus.Metric) (float64, map[string]string, *int64) {
 	t.Helper()
 

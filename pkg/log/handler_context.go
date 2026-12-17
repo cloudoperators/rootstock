@@ -11,37 +11,42 @@ import (
 
 type ctxKey string
 
-const (
-	contextKey ctxKey = "slog"
-)
+const contextKey ctxKey = "slog"
 
-type ContextHandler struct {
+// contextHandler adds attributes stored via AppendCtx to each record.
+type contextHandler struct {
 	slog.Handler
 }
 
-// Handle adds contextual attributes to the Record before calling the underlying
-// handler.
-//
 //nolint:gocritic // implements slog.Handler signature
-func (h *ContextHandler) Handle(ctx context.Context, r slog.Record) error {
+func (h *contextHandler) Handle(ctx context.Context, r slog.Record) error {
 	if attrs, ok := ctx.Value(contextKey).([]slog.Attr); ok {
-		for _, v := range attrs {
-			r.AddAttrs(v)
-		}
+		r.AddAttrs(attrs...)
 	}
 
 	return h.Handler.Handle(ctx, r)
 }
 
-// AppendCtx adds an slog attribute to the provided context so that it will be
-// included in any Record created with such context.
+func (h *contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &contextHandler{Handler: h.Handler.WithAttrs(attrs)}
+}
+
+func (h *contextHandler) WithGroup(name string) slog.Handler {
+	return &contextHandler{Handler: h.Handler.WithGroup(name)}
+}
+
+// AppendCtx returns a context whose log records include attr.
 func AppendCtx(parent context.Context, attr slog.Attr) context.Context {
 	if parent == nil {
 		parent = context.Background()
 	}
 
 	if v, ok := parent.Value(contextKey).([]slog.Attr); ok {
-		return context.WithValue(parent, contextKey, append(v, attr))
+		// Copy so sibling contexts derived from parent do not share a backing array.
+		attrs := make([]slog.Attr, 0, len(v)+1)
+		attrs = append(attrs, v...)
+
+		return context.WithValue(parent, contextKey, append(attrs, attr))
 	}
 
 	return context.WithValue(parent, contextKey, []slog.Attr{attr})

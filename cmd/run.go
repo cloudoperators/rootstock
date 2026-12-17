@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,12 +26,10 @@ import (
 )
 
 const (
-	//nolint:gosec // this is a credential file name, no sensitive information
-	redfishCredFile = "redfish_pdus.yaml"
-	// filtersRedfishFile holds the per-protocol/manufacturer routes and metric rules.
+	//nolint:gosec // file name only, no credentials
+	redfishCredFile    = "redfish_pdus.yaml"
 	filtersRedfishFile = "filters_redfish.yaml"
-	// filtersSnmpFile holds the SNMP translation layer (metric/label removals and renames).
-	filtersSnmpFile = "filters_snmp.yaml"
+	filtersSnmpFile    = "filters_snmp.yaml"
 )
 
 var (
@@ -51,11 +51,15 @@ var (
 	)
 )
 
+var (
+	serverLock sync.Mutex
+	server     rest.Server
+)
+
 func run() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "run",
 		Short: fmt.Sprintf(`run the %s server`, cliName),
-		// Args:  cobra.ExactArgs(1),
 		Run: func(_ *cobra.Command, _ []string) {
 			logger.Info("rootstock binary", "version", v.ReadAll())
 
@@ -77,43 +81,13 @@ func run() *cobra.Command {
 
 			shutdown.AddStopFunction(func() { server.Stop(shutdown.GetContext()) })
 
-			fr := filepath.Join(configFolder.Value(), filtersRedfishFile)
-			err = watchFilters(fr, redfish.Update,
-				func(f string) {
-					if redfish.IsEmpty() {
-						logger.Warn("redfish filters don't contain any rules", "file", f)
-					}
-				},
-			)
-			fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", fr))
+			mustWatchFilters(filtersRedfishFile, redfish.Update, redfish.IsEmpty)
+			mustWatchFilters(filtersSnmpFile, snmp.Update, snmp.IsEmpty)
+			mustWatchCredentialsAndRunServer()
 
-			fs := filepath.Join(configFolder.Value(), filtersSnmpFile)
-			err = watchFilters(fs, snmp.Update,
-				func(f string) {
-					if snmp.IsEmpty() {
-						logger.Warn("snmp filters don't contain any rules", "file", f)
-					}
-				},
-			)
-			fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", fs))
-
-			registerCredentialsWatchAndRunServer()
-
-			ctx := shutdown.GetContext()
-			<-ctx.Done()
-			logger.Info("context done", "err", ctx.Err())
-
-			if errors.Is(ctx.Err(), context.Canceled) {
-				shutdown.StopNowWith(0)
-			} else {
-				shutdown.StopNow()
-			}
+			waitForShutdown()
 		},
 	}
-
-	// Here you will define your flags and configuration settings.
-	// Cobra supports persistent flags, which, if defined here,
-	// will be global for your application.
 
 	port.Register(c.Flags())
 	scrapeTimeout.Register(c.Flags())
@@ -122,41 +96,49 @@ func run() *cobra.Command {
 	return c
 }
 
-var (
-	serverLock sync.Mutex
-	server     rest.Server
-)
+func waitForShutdown() {
+	ctx := shutdown.GetContext()
+	<-ctx.Done()
+	logger.Info("context done", log.KeyError, ctx.Err())
 
-func registerCredentialsWatchAndRunServer() {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		shutdown.StopNowWith(0)
+	} else {
+		shutdown.StopNow()
+	}
+}
+
+func mustWatchCredentialsAndRunServer() {
 	file := filepath.Join(configFolder.Value(), redfishCredFile)
-	err := InitFileConfig(
-		file,
-		func(content []byte) error {
-			var newCreds map[string]rest.PDUCredentials
-			if err := yaml.Unmarshal(content, &newCreds); err != nil {
-				return fmt.Errorf("failed to parse credentials file: %w", err)
-			}
+	err := InitFileConfig(file, func(content []byte) error {
+		creds, err := parseCredentials(content)
+		if err != nil {
+			return err
+		}
 
-			keys := make([]string, 0, len(newCreds))
-			for k := range newCreds {
-				keys = append(keys, k)
-			}
+		restartServer(creds)
 
-			logger.Debug("pdu credentials registered", "pdus", keys)
-
-			if len(newCreds) == 0 {
-				logger.Warn("credentials file parsed but contains no PDUs — all probe requests will be rejected")
-			}
-
-			dynamicRunServer(logger, newCreds)
-
-			return nil
-		},
-	)
+		return nil
+	})
 	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
 }
 
-func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials) {
+func parseCredentials(content []byte) (map[string]rest.PDUCredentials, error) {
+	var creds map[string]rest.PDUCredentials
+	if err := yaml.Unmarshal(content, &creds); err != nil {
+		return nil, fmt.Errorf("failed to parse credentials file: %w", err)
+	}
+
+	logger.Debug("pdu credentials registered", "pdus", slices.Sorted(maps.Keys(creds)))
+
+	if len(creds) == 0 {
+		logger.Warn("credentials file parsed but contains no PDUs — all probe requests will be rejected")
+	}
+
+	return creds, nil
+}
+
+func restartServer(creds map[string]rest.PDUCredentials) {
 	serverLock.Lock()
 	defer serverLock.Unlock()
 
@@ -166,41 +148,40 @@ func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials)
 
 	server = rest.New(
 		port.Value(),
-		l,
+		logger,
 		creds,
 		scrapeTimeoutValue,
 		snmpExporterURL.Value(),
 	)
-	l.Info("starting HTTP server", "port", port.Value())
+	logger.Info("starting HTTP server", "port", port.Value())
 	server.ListenAndServe()
 }
 
-// watchFilters loads the filter definition from file into the filters package
-// and keeps it in sync with the file content. If the file does not exist, a
-// warning is logged and no filter rules are loaded.
-func watchFilters(
-	file string,
-	update func([]byte) error,
-	warnEmpty func(string),
-) error {
+func mustWatchFilters(fileName string, update func([]byte) error, isEmpty func() bool) {
+	file := filepath.Join(configFolder.Value(), fileName)
+	err := watchFilters(file, update, isEmpty)
+	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
+}
+
+// watchFilters keeps the filters in sync with file; a missing file loads no rules.
+func watchFilters(file string, update func([]byte) error, isEmpty func() bool) error {
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
 		logger.Warn("filters file not found — no metric rules loaded", "file", file)
 
 		return nil
 	}
 
-	return InitFileConfig(
-		file,
-		func(content []byte) error {
-			if err := update(content); err != nil {
-				return fmt.Errorf("failed to load filters file: %w", err)
-			}
+	return InitFileConfig(file, func(content []byte) error {
+		if err := update(content); err != nil {
+			return fmt.Errorf("failed to load filters file: %w", err)
+		}
 
-			warnEmpty(file)
+		if isEmpty() {
+			logger.Warn("filters file contains no rules", "file", file)
+		}
 
-			logger.Info("filters loaded", "file", file)
+		logger.Info("filters loaded", "file", file)
 
-			return nil
-		},
-	)
+		return nil
+	})
 }

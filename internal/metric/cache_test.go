@@ -4,7 +4,6 @@
 package metric
 
 import (
-	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -13,28 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func newTestMetric(value float64) *metric {
-	m := &metric{
-		Key:    "a",
-		Help:   "help",
-		Value:  value,
-		Type:   Gauge,
-		Labels: map[string]string{"pdu_id": "1"},
-	}
-	m.desc = prometheus.NewDesc(m.Key, m.Help, nil, m.Labels)
-
-	return m
-}
-
-// newTestMetricAt builds a test metric carrying an explicit value and timestamp,
-// used to drive updates through Upsert.
-func newTestMetricAt(value float64, timestamp time.Time) *metric {
-	m := newTestMetric(value)
-	m.Timestamp = timestamp
-
-	return m
-}
 
 func TestGetCacheReturnsSingleton(t *testing.T) {
 	t.Parallel()
@@ -93,8 +70,8 @@ func TestNewCacheIsIsolated(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := newCache(t)
-			other := newCache(t)
+			c := NewCache()
+			other := NewCache()
 
 			require.NotNil(t, c)
 			assert.NotSame(t, GetCache(), c)
@@ -110,47 +87,45 @@ func TestNewCacheIsIsolated(t *testing.T) {
 	}
 }
 
-func TestMetricCacheUpsertCreates(t *testing.T) {
-	t.Parallel()
-
-	c := newCache(t)
-	m := newTestMetric(1)
-
-	c.Upsert(m)
-
-	got, err := c.Get(m.ID())
-	require.NoError(t, err)
-	assert.Same(t, m, got)
-}
-
-func TestMetricCacheUpsertUpdates(t *testing.T) {
+func TestMetricCacheUpsert(t *testing.T) {
 	t.Parallel()
 
 	fixedTime := time.Date(2024, 7, 22, 0, 11, 19, 0, time.UTC)
+	seeded := newTestMetric("the help text", 1, time.Time{})
 
 	tests := []struct {
-		name          string
-		seed          []*metric
-		update        *metric
-		wantValue     float64
-		wantTimestamp time.Time
-		// wantSameAsSeed asserts the stored metric is still the seeded pointer,
-		// i.e. Upsert mutated the existing entry rather than replacing it.
-		wantSameAsSeed bool
+		name   string
+		seed   []*metric
+		update *metric
+		want   ReadMetric
+		// wantSeedKept distinguishes in-place mutation from storing update.
+		wantSeedKept bool
 	}{
 		{
-			name:           "updates value and timestamp of existing metric",
-			seed:           []*metric{newTestMetric(1)},
-			update:         newTestMetricAt(42.5, fixedTime),
-			wantValue:      42.5,
-			wantTimestamp:  fixedTime,
-			wantSameAsSeed: true,
+			name:   "stores a new metric when key is absent",
+			update: newTestMetric("help", 1, fixedTime),
+			want: ReadMetric{
+				Key:       "a",
+				Labels:    map[string]string{"pdu_id": "1"},
+				Value:     1,
+				Help:      "help",
+				Type:      Gauge,
+				Timestamp: fixedTime,
+			},
 		},
 		{
-			name:          "stores a new metric when key is absent",
-			update:        newTestMetricAt(1, fixedTime),
-			wantValue:     1,
-			wantTimestamp: fixedTime,
+			name:   "updates value and timestamp but keeps immutable fields of existing metric",
+			seed:   []*metric{seeded},
+			update: newTestMetric("help", 42.5, fixedTime),
+			want: ReadMetric{
+				Key:       "a",
+				Labels:    map[string]string{"pdu_id": "1"},
+				Value:     42.5,
+				Help:      "the help text",
+				Type:      Gauge,
+				Timestamp: fixedTime,
+			},
+			wantSeedKept: true,
 		},
 	}
 
@@ -158,66 +133,34 @@ func TestMetricCacheUpsertUpdates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := newCache(t)
-			for _, m := range tt.seed {
-				c.Upsert(m)
-			}
+			c := newCacheWith(t, tt.seed...)
 
 			c.Upsert(tt.update)
 
 			got, err := c.Get(tt.update.ID())
 			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.Read())
 
-			read := got.Read()
-			assert.InDelta(t, tt.wantValue, read.Value, 0)
-			assert.Equal(t, tt.wantTimestamp, read.Timestamp)
-
-			if tt.wantSameAsSeed {
-				// Upsert must mutate the existing stored metric in place.
+			if tt.wantSeedKept {
 				assert.Same(t, tt.seed[0], got)
+			} else {
+				assert.Same(t, tt.update, got)
 			}
 		})
 	}
 }
 
-func TestMetricCacheUpsertPreservesImmutableFields(t *testing.T) {
-	t.Parallel()
-
-	c := newCache(t)
-	original := &metric{
-		Key:    "a",
-		Help:   "the help text",
-		Value:  1,
-		Type:   Gauge,
-		Labels: map[string]string{"pdu_id": "1"},
-	}
-	c.Upsert(original)
-
-	c.Upsert(newTestMetricAt(99, time.Unix(5, 0)))
-
-	got, err := c.Get(original.ID())
-	require.NoError(t, err)
-
-	read := got.Read()
-	assert.Equal(t, "a", read.Key)
-	assert.Equal(t, "the help text", read.Help)
-	assert.Equal(t, Gauge, read.Type)
-	assert.Equal(t, map[string]string{"pdu_id": "1"}, read.Labels)
-	assert.InDelta(t, 99.0, read.Value, 0)
-	assert.Equal(t, time.Unix(5, 0), read.Timestamp)
-}
-
 func TestMetricCacheGet(t *testing.T) {
 	t.Parallel()
 
-	seeded := newTestMetric(1)
+	seeded := newTestMetric("help", 1, time.Time{})
 
 	tests := []struct {
 		name    string
 		seed    []*metric
 		key     ID
 		want    *metric
-		wantErr string
+		wantErr error
 	}{
 		{
 			name: "returns an existing metric",
@@ -236,15 +179,13 @@ func TestMetricCacheGet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := newCache(t)
-			for _, m := range tt.seed {
-				c.Upsert(m)
-			}
+			c := newCacheWith(t, tt.seed...)
 
 			got, err := c.Get(tt.key)
 
-			if tt.wantErr != "" {
-				require.EqualError(t, err, fmt.Sprintf(tt.wantErr, tt.key))
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Contains(t, err.Error(), string(tt.key))
 				assert.Nil(t, got)
 
 				return
@@ -259,13 +200,13 @@ func TestMetricCacheGet(t *testing.T) {
 func TestMetricCacheDelete(t *testing.T) {
 	t.Parallel()
 
-	seeded := newTestMetric(1)
+	seeded := newTestMetric("help", 1, time.Time{})
 
 	tests := []struct {
 		name    string
 		seed    []*metric
 		key     ID
-		wantErr string
+		wantErr error
 	}{
 		{
 			name: "deletes an existing metric",
@@ -283,15 +224,12 @@ func TestMetricCacheDelete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := newCache(t)
-			for _, m := range tt.seed {
-				c.Upsert(m)
-			}
+			c := newCacheWith(t, tt.seed...)
 
 			err := c.Delete(tt.key)
 
-			if tt.wantErr != "" {
-				require.EqualError(t, err, fmt.Sprintf(tt.wantErr, tt.key))
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
 
 				return
 			}
@@ -299,62 +237,82 @@ func TestMetricCacheDelete(t *testing.T) {
 			require.NoError(t, err)
 
 			_, err = c.Get(tt.key)
-			require.EqualError(t, err, fmt.Sprintf(ErrMetricNotFound, tt.key))
+			require.ErrorIs(t, err, ErrMetricNotFound)
 		})
 	}
 }
 
-// TestMetricCacheConcurrency exercises the async-update vs. scrape pattern: writers
-// call Upsert on a shared cached metric while readers snapshot all metrics via GetAll.
-// Thread safety is ensured by the cache, so both paths go through its lock. Run
-// under `go test -race` to surface data races.
+// Run under -race: writers Upsert a shared metric while readers snapshot via GetAll.
 func TestMetricCacheConcurrency(t *testing.T) {
 	t.Parallel()
 
-	c := newCache(t)
-	seeded := newTestMetric(0)
-	c.Upsert(seeded)
-
-	key := seeded.ID()
-
-	const (
-		writers    = 8
-		readers    = 8
-		iterations = 500
-	)
-
-	var wg sync.WaitGroup
-
-	wg.Add(writers + readers)
-
-	for i := range writers {
-		go func(id int) {
-			defer wg.Done()
-
-			for j := range iterations {
-				c.Upsert(newTestMetricAt(float64(id*iterations+j), time.Now()))
-			}
-		}(i)
+	tests := []struct {
+		name       string
+		writers    int
+		readers    int
+		iterations int
+	}{
+		{name: "single writer and reader", writers: 1, readers: 1, iterations: 500},
+		{name: "many writers and readers", writers: 8, readers: 8, iterations: 500},
 	}
 
-	for range readers {
-		go func() {
-			defer wg.Done()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-			for range iterations {
-				// GetAll snapshots the map under the cache's read lock, serializing
-				// against concurrent Upsert calls.
-				all := c.GetAll()
-				assert.Contains(t, all, key)
+			seeded := newTestMetric("help", 0, time.Time{})
+			c := newCacheWith(t, seeded)
+
+			var wg sync.WaitGroup
+
+			wg.Add(tt.writers + tt.readers)
+
+			for id := range tt.writers {
+				go func() {
+					defer wg.Done()
+
+					for j := range tt.iterations {
+						c.Upsert(newTestMetric("help", float64(id*tt.iterations+j), time.Now()))
+					}
+				}()
 			}
-		}()
-	}
 
-	wg.Wait()
+			for range tt.readers {
+				go func() {
+					defer wg.Done()
+
+					for range tt.iterations {
+						assert.Contains(t, c.GetAll(), seeded.ID())
+					}
+				}()
+			}
+
+			wg.Wait()
+		})
+	}
 }
 
-// newCache creates an empty cache.
-func newCache(t *testing.T) *cache {
+func newTestMetric(help string, value float64, timestamp time.Time) *metric {
+	m := &metric{
+		Key:       "a",
+		Help:      help,
+		Value:     value,
+		Type:      Gauge,
+		Labels:    map[string]string{"pdu_id": "1"},
+		Timestamp: timestamp,
+	}
+	m.desc = prometheus.NewDesc(m.Key, m.Help, nil, m.Labels)
+
+	return m
+}
+
+func newCacheWith(t *testing.T, seed ...*metric) *cache {
 	t.Helper()
-	return &cache{data: make(map[ID]Metric)}
+
+	c := &cache{data: make(map[ID]Metric)}
+	for _, m := range seed {
+		c.Upsert(m)
+	}
+
+	return c
 }

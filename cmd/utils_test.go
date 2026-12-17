@@ -281,10 +281,7 @@ func TestParameterValue(t *testing.T) {
 
 	cfgRootKey = ""
 
-	i := 0
-	for _, tt := range tests {
-		i++
-
+	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			viper.Reset()
 
@@ -334,7 +331,7 @@ func prepareInputs(t *testing.T, fs *pflag.FlagSet,
 	}
 }
 
-//nolint:tparallel // relies on package global variable and hence subtest cannot be parallelised
+//nolint:tparallel // subtests swap package globals
 func TestCreateDirIfNotExist(t *testing.T) {
 	t.Parallel()
 
@@ -347,57 +344,57 @@ func TestCreateDirIfNotExist(t *testing.T) {
 	})
 
 	tests := []struct {
-		name        string
-		isDirResult func(string) (bool, error)
-		expectMkdir bool
-		mkdirErr    error
-		wantErr     string
+		name          string
+		isDirFunc     func(string) (bool, error)
+		mkdirErr      error
+		wantMkdirCall bool
+		wantErr       string
 	}{
 		{
 			name: "creates directory when it does not exist",
-			isDirResult: func(_ string) (bool, error) {
+			isDirFunc: func(_ string) (bool, error) {
 				return false, os.ErrNotExist
 			},
-			expectMkdir: true,
+			wantMkdirCall: true,
 		},
 		{
 			name: "returns error when mkdir fails on missing dir",
-			isDirResult: func(_ string) (bool, error) {
+			isDirFunc: func(_ string) (bool, error) {
 				return false, os.ErrNotExist
 			},
-			expectMkdir: true,
-			mkdirErr:    errors.New("permission denied"),
-			wantErr:     "unable to create directory",
+			wantMkdirCall: true,
+			mkdirErr:      errors.New("permission denied"),
+			wantErr:       "unable to create directory",
 		},
 		{
 			name: "succeeds when directory already exists",
-			isDirResult: func(_ string) (bool, error) {
+			isDirFunc: func(_ string) (bool, error) {
 				return true, nil
 			},
-			expectMkdir: false,
+			wantMkdirCall: false,
 		},
 		{
 			name: "returns error when path exists but is not a directory",
-			isDirResult: func(_ string) (bool, error) {
+			isDirFunc: func(_ string) (bool, error) {
 				return false, nil
 			},
-			expectMkdir: false,
-			wantErr:     "is not a folder",
+			wantMkdirCall: false,
+			wantErr:       "is not a folder",
 		},
 		{
 			name: "returns error on unexpected stat error",
-			isDirResult: func(_ string) (bool, error) {
+			isDirFunc: func(_ string) (bool, error) {
 				return false, errors.New("unexpected stat error")
 			},
-			expectMkdir: false,
-			wantErr:     "no stat for directory",
+			wantMkdirCall: false,
+			wantErr:       "no stat for directory",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mkdirCalled := false
-			isDir = tt.isDirResult
+			isDir = tt.isDirFunc
 			mkdir = func(_ string, _ os.FileMode) error {
 				mkdirCalled = true
 				return tt.mkdirErr
@@ -405,14 +402,8 @@ func TestCreateDirIfNotExist(t *testing.T) {
 
 			err := createDirIfNotExist("/some/test/dir")
 
-			assert.Equal(t, tt.expectMkdir, mkdirCalled, "mkdir call expectation mismatch")
-
-			if tt.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tt.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
+			assert.Equal(t, tt.wantMkdirCall, mkdirCalled, "mkdir call expectation mismatch")
+			checkErr(t, tt.wantErr, err)
 		})
 	}
 }
