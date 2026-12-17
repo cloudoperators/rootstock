@@ -4,6 +4,9 @@
 name: Performance
 
 on:
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       ref:
@@ -49,10 +52,10 @@ jobs:
           go-version-file: go.mod
       - name: Run performance tests
         env:
-          PERFTEST_TIME: ${{ inputs.time }}
-          PERFTEST_COUNT: ${{ inputs.count }}
-          PERFTEST_CPU: ${{ inputs.cpu }}
-          PERFTEST_TIMEOUT: ${{ inputs.timeout }}
+          PERFTEST_TIME: ${{ inputs.time || '5s' }}
+          PERFTEST_COUNT: ${{ inputs.count || '1' }}
+          PERFTEST_CPU: ${{ inputs.cpu || '1,4' }}
+          PERFTEST_TIMEOUT: ${{ inputs.timeout || '10m' }}
         run: make test-performance 2>&1 | tee performance.txt
       - name: Summarize results
         if: always()
