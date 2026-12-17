@@ -111,9 +111,9 @@ PERFTEST_TIME    ?= 5s
 PERFTEST_COUNT   ?= 1
 PERFTEST_CPU     ?= 1,4,12
 PERFTEST_TIMEOUT ?= 10m
+PERFTEST_OUT     ?= performance.txt
 
 test-performance: ## Run native Go benchmarks under performance/
-	@echo "$(green) performance testing$(reset)"
 	go test ./performance/... \
 		-run='^$$' \
 		-bench=. \
@@ -121,7 +121,8 @@ test-performance: ## Run native Go benchmarks under performance/
 		-benchtime='$(PERFTEST_TIME)' \
 		-count='$(PERFTEST_COUNT)' \
 		-cpu='$(PERFTEST_CPU)' \
-		-timeout='$(PERFTEST_TIMEOUT)'
+		-timeout='$(PERFTEST_TIMEOUT)' \
+		| tee '$(PERFTEST_OUT)'
 
 test-changelog: ## Run the local changelog generation test suite
 	@echo "$(green) testing changelog generation$(reset)"

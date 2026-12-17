@@ -14,20 +14,16 @@ on:
         required: false
         type: string
       time:
-        description: Benchmark duration or iteration count (e.g. 5s or 50000x)
-        default: '5s'
+        description: Benchmark duration or iteration count (defaults to PERFTEST_TIME repository variable or 5s)
         type: string
       count:
-        description: Repetitions per benchmark
-        default: '1'
+        description: Repetitions per benchmark (defaults to PERFTEST_COUNT repository variable or 1)
         type: string
       cpu:
-        description: Comma-separated GOMAXPROCS values
-        default: '1,4'
+        description: Comma-separated GOMAXPROCS values (defaults to PERFTEST_CPU repository variable or 1,4)
         type: string
       timeout:
-        description: Go benchmark suite timeout
-        default: '10m'
+        description: Go benchmark suite timeout (defaults to PERFTEST_TIMEOUT repository variable or 10m)
         type: string
 
 permissions:
@@ -42,34 +38,25 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (v5)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Run performance tests
         env:
-          PERFTEST_TIME: ${{ inputs.time || '5s' }}
-          PERFTEST_COUNT: ${{ inputs.count || '1' }}
-          PERFTEST_CPU: ${{ inputs.cpu || '1,4' }}
-          PERFTEST_TIMEOUT: ${{ inputs.timeout || '10m' }}
-        run: make test-performance 2>&1 | tee performance.txt
-      - name: Summarize results
-        if: always()
-        run: |
-          if [[ -f performance.txt ]]; then
-            {
-              printf '## Performance results\n\n```text\n'
-              cat performance.txt
-              printf '\n```\n'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          PERFTEST_TIME: ${{ inputs.time || vars.PERFTEST_TIME || '5s' }}
+          PERFTEST_COUNT: ${{ inputs.count || vars.PERFTEST_COUNT || '1' }}
+          PERFTEST_CPU: ${{ inputs.cpu || vars.PERFTEST_CPU || '1,4' }}
+          PERFTEST_TIMEOUT: ${{ inputs.timeout || vars.PERFTEST_TIMEOUT || '10m' }}
+          PERFTEST_OUT: performance.txt
+        run: make test-performance
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
         with:
-          name: performance
           path: performance.txt
+          archive: false
