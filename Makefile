@@ -32,6 +32,7 @@ MOCKUP_CONTAINER := redfish-mockup
 
 
 .PHONY: build test test-unit test-integration test-contract test-performance \
+				test-performance-compare \
 				mockup-start mockup-stop \
 				coverage-report \
 				lint lint-go lint-md lint-shell lint-helm \
@@ -123,6 +124,9 @@ test-performance: ## Run native Go benchmarks under performance/
 		-cpu='$(PERFTEST_CPU)' \
 		-timeout='$(PERFTEST_TIMEOUT)' \
 		| tee '$(PERFTEST_OUT)'
+
+test-performance-compare: ## Compare main and PR benchmarks (six rounds, report-only by default)
+	@bash hack/performance_compare.sh
 
 test-changelog: ## Run the local changelog generation test suite
 	@echo "$(green) testing changelog generation$(reset)"

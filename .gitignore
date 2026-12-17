@@ -13,6 +13,8 @@ coverage.summary
 coverage.out
 coverage-report.md
 performance.txt
+performance-results/
+__pycache__/
 
 # Local Greenhouse verifier workdir (hack/greenhouse/verify-plugindefinition.sh)
 .greenhouse-verify/

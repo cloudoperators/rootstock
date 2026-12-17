@@ -9,6 +9,9 @@ on:
       head_ref:
         type: string
         required: true
+      head_sha:
+        type: string
+        required: false
       pr_number:
         type: string
         required: true
@@ -39,6 +42,10 @@ on:
           CHANGELOG.md
           VERSION.yaml
           k8s_configuration/chart/Chart.yaml
+    outputs:
+      head_sha:
+        description: Exact PR commit after generated-file updates
+        value: ${{ jobs.changelog.outputs.head_sha }}
     secrets:
       # Only the push token is needed. We intentionally do NOT use
       # `secrets: inherit` from the caller: this job operates on an untrusted
@@ -58,6 +65,8 @@ permissions:
 jobs:
   changelog:
     runs-on: ubuntu-latest
+    outputs:
+      head_sha: ${{ steps.head.outputs.sha }}
     steps:
       # 1) TRUSTED TOOLING — always from the HEAD of the default branch (main).
       # Every executable we run (hack/*.sh, cliff.toml, prettier invocation) is
@@ -92,7 +101,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
         with:
           fetch-depth: 0
-          ref: ${{ inputs.head_ref }}
+          ref: ${{ inputs.head_sha || inputs.head_ref }}
           token: ${{ secrets.token }}
           path: branch
 
@@ -281,3 +290,7 @@ jobs:
           # commit (we never merged anything in), so pushing the ref explicitly
           # carries exactly that delta.
           git push origin "HEAD:${GITHUB_HEAD_REF_LOCAL}"
+      - name: Record updated PR commit
+        id: head
+        working-directory: branch
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

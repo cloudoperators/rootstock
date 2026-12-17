@@ -99,6 +99,7 @@ jobs:
       pr_body: ${{ steps.check.outputs.pr_body }}
       pr_url: ${{ steps.check.outputs.pr_url }}
       head_ref: ${{ steps.check.outputs.head_ref }}
+      head_sha: ${{ steps.check.outputs.head_sha }}
       base_sha: ${{ steps.check.outputs.base_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
@@ -156,12 +157,24 @@ jobs:
           DEBUG: ${{ inputs.debug || vars.DEBUG || 'false' }}
         run: make automerge-check
 
-  update-changelog-and-version:
+  performance:
     needs: check-eligibility
+    if: needs.check-eligibility.outputs.eligible == 'true'
+    permissions:
+      contents: read
+    # Runs untrusted benchmark binaries: never inherit organization/repository secrets.
+    uses: ./.github/workflows/performance.yaml
+    with:
+      ref: ${{ needs.check-eligibility.outputs.head_sha }}
+      base: ${{ needs.check-eligibility.outputs.base_sha }}
+
+  update-changelog-and-version:
+    needs: [check-eligibility, performance]
     if: needs.check-eligibility.outputs.eligible == 'true'
     uses: ./.github/workflows/changelog_version.yaml
     with:
       head_ref: ${{ needs.check-eligibility.outputs.head_ref }}
+      head_sha: ${{ needs.check-eligibility.outputs.head_sha }}
       pr_number: ${{ needs.check-eligibility.outputs.pr_number }}
       pr_title: ${{ needs.check-eligibility.outputs.pr_title }}
       pr_body: ${{ needs.check-eligibility.outputs.pr_body }}
@@ -175,7 +188,7 @@ jobs:
 
 
   merge:
-    needs: [check-eligibility, update-changelog-and-version]
+    needs: [check-eligibility, performance, update-changelog-and-version]
     if: needs.check-eligibility.outputs.eligible == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -188,9 +201,17 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ needs.check-eligibility.outputs.pr_number }}
+          EXPECTED_BASE: ${{ needs.check-eligibility.outputs.base_sha }}
+          EXPECTED_HEAD: ${{ needs.update-changelog-and-version.outputs.head_sha }}
         run: |
-          gh pr merge "${{ needs.check-eligibility.outputs.pr_number }}" \
+          current_base=$(gh api "repos/${GITHUB_REPOSITORY}/git/refs/heads/main" --jq '.object.sha')
+          if [[ "$current_base" != "$EXPECTED_BASE" ]]; then
+            echo "main changed during the comparison; rerun automerge." >&2
+            exit 1
+          fi
+          gh pr merge "$PR_NUMBER" \
             --repo "$GITHUB_REPOSITORY" \
+            --match-head-commit "$EXPECTED_HEAD" \
             --squash \
             --delete-branch
 

@@ -4,26 +4,37 @@
 name: Performance
 
 on:
-  pull_request:
-    branches:
-      - main
+  workflow_call:
+    inputs:
+      base:
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
+      base:
+        description: Baseline ref (defaults to origin/main)
+        type: string
       ref:
         description: Branch, tag, or SHA to benchmark (defaults to the selected workflow ref)
         required: false
         type: string
       time:
-        description: Benchmark duration or iteration count (defaults to PERFTEST_TIME repository variable or 5s)
+        description: Benchmark duration or iteration count (defaults to PERFTEST_TIME repository variable or 2s)
         type: string
-      count:
-        description: Repetitions per benchmark (defaults to PERFTEST_COUNT repository variable or 1)
+      rounds:
+        description: Alternating base/PR rounds (defaults to PERFTEST_ROUNDS repository variable or 6, minimum 6)
         type: string
       cpu:
         description: Comma-separated GOMAXPROCS values (defaults to PERFTEST_CPU repository variable or 1,4)
         type: string
       timeout:
-        description: Go benchmark suite timeout (defaults to PERFTEST_TIMEOUT repository variable or 10m)
+        description: Timeout per benchmark run (defaults to PERFTEST_TIMEOUT repository variable or 10m)
+        type: string
+      fail_on_regression:
+        description: Fail on measured regressions (defaults to PERFTEST_FAIL_ON_REGRESSION repository variable or false)
         type: string
 
 permissions:
@@ -32,7 +43,7 @@ permissions:
 jobs:
   performance:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -40,23 +51,55 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          # Comparison tooling comes from the workflow commit, never the PR checkout.
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - name: Run performance tests
         env:
-          PERFTEST_TIME: ${{ inputs.time || vars.PERFTEST_TIME || '5s' }}
-          PERFTEST_COUNT: ${{ inputs.count || vars.PERFTEST_COUNT || '1' }}
+          PERFTEST_BASE: ${{ inputs.base || 'origin/main' }}
+          PERFTEST_REF: ${{ inputs.ref || github.sha }}
+          PERFTEST_TIME: ${{ inputs.time || vars.PERFTEST_TIME || '2s' }}
+          PERFTEST_ROUNDS: ${{ inputs.rounds || vars.PERFTEST_ROUNDS || '6' }}
           PERFTEST_CPU: ${{ inputs.cpu || vars.PERFTEST_CPU || '1,4' }}
           PERFTEST_TIMEOUT: ${{ inputs.timeout || vars.PERFTEST_TIMEOUT || '10m' }}
-          PERFTEST_OUT: performance.txt
-        run: make test-performance
-      - name: Upload results
+          PERFTEST_MAX_TIME_PCT: ${{ vars.PERFTEST_MAX_TIME_PCT || '20' }}
+          PERFTEST_MAX_BYTES_PCT: ${{ vars.PERFTEST_MAX_BYTES_PCT || '10' }}
+          PERFTEST_MAX_ALLOCS_PCT: ${{ vars.PERFTEST_MAX_ALLOCS_PCT || '10' }}
+          PERFTEST_FAIL_ON_REGRESSION: ${{ inputs.fail_on_regression || vars.PERFTEST_FAIL_ON_REGRESSION || 'false' }}
+        run: make test-performance-compare
+      - name: Summarize comparison
+        if: always()
+        run: |
+          if [[ -f performance-results/report.md ]]; then
+            cat performance-results/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload base results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
         with:
-          path: performance.txt
+          path: performance-results/base.txt
+          archive: false
+      - name: Upload PR results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
+        with:
+          path: performance-results/pr.txt
+          archive: false
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
+        with:
+          path: performance-results/report.md
+          archive: false
+      - name: Upload revisions
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
+        with:
+          path: performance-results/revisions.txt
           archive: false

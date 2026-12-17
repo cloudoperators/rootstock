@@ -87,7 +87,7 @@ parse_inputs() {
 fetch_pr() {
   local pr_number="$1"
   PR=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" \
-    --json number,title,headRefName,baseRefName,baseRefOid,mergeStateStatus,url,isDraft,labels,reviewRequests)
+    --json number,title,headRefName,headRefOid,baseRefName,baseRefOid,mergeStateStatus,url,isDraft,labels,reviewRequests)
   PR_BODY=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" \
     --json body | jq -r '.body // ""')
 }
@@ -195,6 +195,7 @@ debug_eligibility() {
     log_debug "pr_title=$(echo "$PR" | jq -r .title)"
     log_debug "pr_url=$(echo "$PR" | jq -r .url)"
     log_debug "head_ref=$(echo "$PR" | jq -r .headRefName)"
+    log_debug "head_sha=$(echo "$PR" | jq -r .headRefOid)"
     log_debug "base_sha=$(echo "$PR" | jq -r .baseRefOid)"
   fi
   log_debug "base=$base ?= $TARGET_BRANCH"
@@ -216,6 +217,7 @@ emit_outputs() {
     echo "pr_title=$(echo "$PR" | jq -r .title)"
     echo "pr_url=$(echo "$PR" | jq -r .url)"
     echo "head_ref=$(echo "$PR" | jq -r .headRefName)"
+    echo "head_sha=$(echo "$PR" | jq -r .headRefOid)"
     echo "base_sha=$(echo "$PR" | jq -r .baseRefOid)"
     printf 'pr_body<<__BODY__\n'
     printf '%s\n' "$PR_BODY"
