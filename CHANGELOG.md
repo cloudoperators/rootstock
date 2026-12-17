@@ -50,7 +50,7 @@ and this project adheres to
     [#192](https://github.com/cloudoperators/rootstock/pull/192)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
-- 01-01-1970
+- 17-12-2026
   - Scraper implementation
     [#204](https://github.com/cloudoperators/rootstock/pull/204)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
@@ -145,6 +145,11 @@ and this project adheres to
     [#200](https://github.com/cloudoperators/rootstock/pull/200)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+- 01-01-1970
+  - changelog: Timestamp for commits from prs is not set yet
+    [#205](https://github.com/cloudoperators/rootstock/pull/205)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ### ⚙️ Miscellaneous
 
