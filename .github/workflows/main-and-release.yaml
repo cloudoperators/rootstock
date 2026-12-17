@@ -99,6 +99,8 @@ jobs:
     with:
       version: ${{ needs.gate.outputs.version }}
       release: ${{ needs.gate.outputs.release }}
+      # Push only on release; otherwise every merge leaves an untagged ":main" image behind.
+      push: ${{ needs.gate.outputs.release }}
 
   unit-tests:
     name: Unit Tests
