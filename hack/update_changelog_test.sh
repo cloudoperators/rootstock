@@ -51,6 +51,7 @@ main() {
   test_new_commit_relabels_previous_unreleased
   test_entries_appended_in_commit_order
   test_entries_grouped_by_date_within_type
+  test_virtual_commit_dated_today
 
   report_results
 }
@@ -403,6 +404,22 @@ test_entries_grouped_by_date_within_type() {
   order="$(printf '%s\n' "$next_release" | grep -oE '(^- [0-9-]+)|\[#60[123]\]' | join_with_spaces)"
   assert_eq "$order" "- 02-06-2024 [#601] [#602] - 03-06-2024 [#603] " \
     "entries appended under their date list item in commit order"
+}
+
+# Injected commits carry no timestamp; they must not render as the Unix epoch.
+test_virtual_commit_dated_today() {
+  start_test "injected PR commit is dated today, not 01-01-1970"
+  new_fixture "v1.0.0"
+  local base; base="$(fixture_head)"
+
+  local feat; feat="$(pr_commit_msg 'feat: incoming feature pr' 701 ivy)"
+  local out
+  out="$(COMMIT_MSG="$feat" BASE_COMMIT="$base" generate_changelog)"
+  debug_dump "$out"
+
+  local today; today="$(TZ=UTC date +%d-%m-%Y)"
+  assert_not_contains "$out" "01-01-1970" "injected commit not dated with the Unix epoch"
+  assert_contains "$(version_section "$out" "1.1.0")" "- ${today}" "injected commit dated today (UTC)"
 }
 
 main "$@"
