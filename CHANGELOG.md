@@ -50,6 +50,11 @@ and this project adheres to
     [#192](https://github.com/cloudoperators/rootstock/pull/192)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+- 01-01-1970
+  - Scraper implementation
+    [#204](https://github.com/cloudoperators/rootstock/pull/204)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@Frazia04](https://github.com/Frazia04)
 
 ### 🐛 Bug Fixes
 
