@@ -125,7 +125,7 @@ test-performance: ## Run native Go benchmarks under performance/
 		-timeout='$(PERFTEST_TIMEOUT)' \
 		| tee '$(PERFTEST_OUT)'
 
-test-performance-compare: ## Compare main and PR benchmarks (six rounds, report-only by default)
+test-performance-compare: ## Compare main and PR benchmarks with native benchstat output
 	@bash hack/performance_compare.sh
 
 test-changelog: ## Run the local changelog generation test suite

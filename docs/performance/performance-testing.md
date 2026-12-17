@@ -7,7 +7,6 @@ involved.
 
 - [Performance tests](#performance-tests)
   - [Running the tests](#running-the-tests)
-  - [Comparing main and a PR](#comparing-main-and-a-pr)
   - [What is measured](#what-is-measured)
   - [Data flow](#data-flow)
   - [Concurrency](#concurrency)
@@ -19,6 +18,9 @@ involved.
   - [Limitations](#limitations)
 
 ## Running the tests
+
+For the CI stage and the main-versus-PR comparison, see
+[Performance CI stage](performance-ci-stage.md).
 
 `make test-performance PERFTEST_CPU=1,4,12`
 
@@ -42,60 +44,6 @@ every level of the benchmark name:
 go test ./performance/... -run '^$' -benchmem \
   -bench 'BenchmarkRedfishPipeline/mockPDUs=5000$/scrapeWorkers=10$'
 ```
-
-## Comparing main and a PR
-
-```bash
-make test-performance-compare PERFTEST_BASE=origin/main PERFTEST_REF=HEAD
-```
-
-Commit local changes first and fetch main before running. The comparison creates
-temporary worktrees for the selected main commit and the PR merged into that
-commit. Merge conflicts and build failures stop the comparison. Each side's
-Redfish benchmark binary is built once, then six rounds alternate base and PR on
-the same machine, with one sample per benchmark/CPU setting per round. Each side
-runs its own benchmark code; renamed or new scenarios are not gated.
-
-`benchstat` reports medians and tests statistical significance. A regression is
-a significant increase (p < 0.05) exceeding the configured percentage threshold.
-Inconclusive and added/removed benchmarks are reported, not failed. Short runs
-can include cold-start effects; use a longer time or iteration count when
-needed.
-
-| Variable                      | Comparison default    |
-| ----------------------------- | --------------------- |
-| `PERFTEST_BASE`               | `origin/main`         |
-| `PERFTEST_REF`                | `HEAD`                |
-| `PERFTEST_ROUNDS`             | `6` (minimum 6)       |
-| `PERFTEST_TIME`               | `2s`                  |
-| `PERFTEST_CPU`                | `1,4`                 |
-| `PERFTEST_TIMEOUT`            | `10m` per run         |
-| `PERFTEST_MAX_TIME_PCT`       | `20`                  |
-| `PERFTEST_MAX_BYTES_PCT`      | `10`                  |
-| `PERFTEST_MAX_ALLOCS_PCT`     | `10`                  |
-| `PERFTEST_FAIL_ON_REGRESSION` | `false`               |
-| `PERFTEST_COMPARE_OUT`        | `performance-results` |
-
-Every script setting also has a flag; see
-`bash hack/performance_compare.sh --help`. `PERFTEST_COUNT` only applies to the
-original single-revision target; comparisons use `PERFTEST_ROUNDS`. The output
-directory contains raw `base.txt` and `pr.txt`, `benchstat.txt`,
-`revisions.txt`, and a separate `report.md`.
-
-The Performance workflow supports manual dispatch and reusable calls. Automerge
-calls it after codeowner approval/eligibility and before generated-file updates
-and merging. Configuration uses dispatch input, then repository variable, then
-default. It uploads individual, unarchived result files and a comparison report
-and shows the report in the job summary. No App secrets reach benchmark jobs.
-The existing automerge guard intentionally disables automerge in forks; use
-manual dispatch there to test the comparison.
-
-Regressions are **report-only by default**. Set the repository variable
-`PERFTEST_FAIL_ON_REGRESSION=true` to block automerge on measured regressions.
-Merge conflicts, build/benchmark failures, and comparison errors always fail. If
-main or the PR changes during the run, merging must be retried against the new
-revisions. Benchmark comparisons measure processing cost, not production latency
-SLOs.
 
 ## What is measured
 

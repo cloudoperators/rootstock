@@ -100,6 +100,7 @@ jobs:
       pr_url: ${{ steps.check.outputs.pr_url }}
       head_ref: ${{ steps.check.outputs.head_ref }}
       head_sha: ${{ steps.check.outputs.head_sha }}
+      is_fork: ${{ steps.check.outputs.is_fork }}
       base_sha: ${{ steps.check.outputs.base_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
@@ -159,10 +160,12 @@ jobs:
 
   performance:
     needs: check-eligibility
-    if: needs.check-eligibility.outputs.eligible == 'true'
+    if: >-
+      needs.check-eligibility.outputs.eligible == 'true' &&
+      needs.check-eligibility.outputs.is_fork == 'false'
     permissions:
       contents: read
-    # Runs untrusted benchmark binaries: never inherit organization/repository secrets.
+    # Never run fork PR benchmarks or inherit organization/repository secrets.
     uses: ./.github/workflows/performance.yaml
     with:
       ref: ${{ needs.check-eligibility.outputs.head_sha }}
@@ -170,7 +173,10 @@ jobs:
 
   update-changelog-and-version:
     needs: [check-eligibility, performance]
-    if: needs.check-eligibility.outputs.eligible == 'true'
+    if: >-
+      !cancelled() && needs.check-eligibility.outputs.eligible == 'true' &&
+      (needs.performance.result == 'success' ||
+       (needs.check-eligibility.outputs.is_fork == 'true' && needs.performance.result == 'skipped'))
     uses: ./.github/workflows/changelog_version.yaml
     with:
       head_ref: ${{ needs.check-eligibility.outputs.head_ref }}
@@ -189,7 +195,11 @@ jobs:
 
   merge:
     needs: [check-eligibility, performance, update-changelog-and-version]
-    if: needs.check-eligibility.outputs.eligible == 'true'
+    if: >-
+      !cancelled() && needs.check-eligibility.outputs.eligible == 'true' &&
+      needs.update-changelog-and-version.result == 'success' &&
+      (needs.performance.result == 'success' ||
+       (needs.check-eligibility.outputs.is_fork == 'true' && needs.performance.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0 (v2)

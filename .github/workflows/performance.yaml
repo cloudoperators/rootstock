@@ -25,16 +25,13 @@ on:
         description: Benchmark duration or iteration count (defaults to PERFTEST_TIME repository variable or 2s)
         type: string
       rounds:
-        description: Alternating base/PR rounds (defaults to PERFTEST_ROUNDS repository variable or 6, minimum 6)
+        description: Alternating base/PR rounds (defaults to PERFTEST_ROUNDS repository variable or 6)
         type: string
       cpu:
         description: Comma-separated GOMAXPROCS values (defaults to PERFTEST_CPU repository variable or 1,4)
         type: string
       timeout:
         description: Timeout per benchmark run (defaults to PERFTEST_TIMEOUT repository variable or 10m)
-        type: string
-      fail_on_regression:
-        description: Fail on measured regressions (defaults to PERFTEST_FAIL_ON_REGRESSION repository variable or false)
         type: string
 
 permissions:
@@ -68,17 +65,7 @@ jobs:
           PERFTEST_ROUNDS: ${{ inputs.rounds || vars.PERFTEST_ROUNDS || '6' }}
           PERFTEST_CPU: ${{ inputs.cpu || vars.PERFTEST_CPU || '1,4' }}
           PERFTEST_TIMEOUT: ${{ inputs.timeout || vars.PERFTEST_TIMEOUT || '10m' }}
-          PERFTEST_MAX_TIME_PCT: ${{ vars.PERFTEST_MAX_TIME_PCT || '20' }}
-          PERFTEST_MAX_BYTES_PCT: ${{ vars.PERFTEST_MAX_BYTES_PCT || '10' }}
-          PERFTEST_MAX_ALLOCS_PCT: ${{ vars.PERFTEST_MAX_ALLOCS_PCT || '10' }}
-          PERFTEST_FAIL_ON_REGRESSION: ${{ inputs.fail_on_regression || vars.PERFTEST_FAIL_ON_REGRESSION || 'false' }}
         run: make test-performance-compare
-      - name: Summarize comparison
-        if: always()
-        run: |
-          if [[ -f performance-results/report.md ]]; then
-            cat performance-results/report.md >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Upload base results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
@@ -91,15 +78,9 @@ jobs:
         with:
           path: performance-results/pr.txt
           archive: false
-      - name: Upload comparison report
+      - name: Upload benchstat output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
         with:
-          path: performance-results/report.md
-          archive: false
-      - name: Upload revisions
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
-        with:
-          path: performance-results/revisions.txt
+          path: performance-results/benchstat.txt
           archive: false
