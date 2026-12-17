@@ -135,7 +135,7 @@ and this project adheres to
     [#194](https://github.com/cloudoperators/rootstock/pull/194)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 01-01-1970
+- 16-12-2026
   - snmp: Add placeholder for snmp auths
     [#200](https://github.com/cloudoperators/rootstock/pull/200)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
@@ -223,6 +223,11 @@ and this project adheres to
     by [@blackhat-jan](https://github.com/blackhat-jan)
   - filters: Align naming for filters
     [#190](https://github.com/cloudoperators/rootstock/pull/190)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 01-01-1970
+  - tooling: Ensure script conventions for various update scripts
+    [#202](https://github.com/cloudoperators/rootstock/pull/202)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
