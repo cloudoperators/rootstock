@@ -171,7 +171,8 @@ TODO: add details on implementation (`internal/manager`, not yet wired into
 
 #### 3.1.2 Redfish scraper
 
-TODO: add details on implementation (`internal/redfish/scraper.go` is a stub)
+TODO: add details on implementation (`internal/redfish/scraper.go`, implemented
+but not yet wired into `run`)
 
 #### 3.1.3 SNMP collector
 

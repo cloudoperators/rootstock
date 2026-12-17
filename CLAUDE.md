@@ -99,7 +99,10 @@ internal/
   collectors/cache/                  generic thread-safe in-memory cache (used for future caching)
   filters/redfish/                   Redfish routes + metric rules per protocol/manufacturer (filters_redfish.yaml)
   filters/snmp/                      SNMP translation layer: metric/label removals and renames (filters_snmp.yaml)
+  manager/                           schedules scrape jobs per device (not yet wired into `run`)
+  metric/                            central metric model and process-wide metric cache
   redfish/client.go                  raw Redfish HTTP client (session auth, TLS, JSON decode)
+  redfish/new.go, scraper.go         Scraper: scrapes one device per ScrapeJob using the Redfish filters
   redfish/collector.go               (stub) planned wiring of client → metrics
   redfish/definition.go              (stub) planned metric name/label declarations
   shutdown/                          graceful shutdown helper
@@ -155,14 +158,19 @@ linted with `//nolint:gosec`.
 
 ## CI / release pipeline
 
-- **CI** runs on every PR: Go tests, golangci-lint, and REUSE compliance.
+- **CI** ([.github/workflows/ci.yaml](.github/workflows/ci.yaml)) runs on every
+  PR: `lint-go`, `lint-md`, `lint-shell`, `lint-helm`, unit tests, coverage
+  report, Docker build, plus placeholder contract-test and file-generation jobs.
+- **Other PR checks:** REUSE (`reuse.yaml`), license headers (`license.yaml`),
+  and PR title conventions (`lint-pr.yaml`, types `fix`, `feat`, `docs`,
+  `chore`).
 - **CodeQL** ([.github/workflows/codeql.yaml](.github/workflows/codeql.yaml))
-  runs real Go security scanning via the shared reusable workflow
-  `cloudoperators/common/.github/workflows/shared-codeql.yaml@main` (with
-  `autobuild: true`, Go 1.27). It triggers on push to `main`, on PRs
-  (opened/synchronize/reopened), and on a weekly schedule (Mondays 08:20 UTC).
-  Code scanning alerts auto-close once a post-merge analysis on `main` no longer
-  detects the issue.
+  scans Go and GitHub Actions via the shared reusable workflow
+  `cloudoperators/common/.github/workflows/shared-codeql.yaml`, pinned to a
+  commit SHA of `main` (with `autobuild: true`, Go 1.27). It triggers on push to
+  `main`, on PRs (opened/synchronize/reopened), and on a weekly schedule
+  (Mondays 08:20 UTC). Code scanning alerts auto-close once a post-merge
+  analysis on `main` no longer detects the issue.
 - **Automerge**
   ([.github/workflows/automerge.yaml](.github/workflows/automerge.yaml))
   triggers when CI + CodeQL + REUSE all pass **and** a PR has an approved

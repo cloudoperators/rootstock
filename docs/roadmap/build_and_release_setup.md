@@ -48,8 +48,10 @@ Current state:
   file generation (both placeholders), Docker build (`pr-<n>` image).
 - `automerge.yaml`: once CI, CodeQL and REUSE pass and the PR is approved,
   updates `CHANGELOG.md` + `VERSION.yaml` and squash-merges.
-- `main-and-release.yaml` (push to `main`): releases if the `VERSION.yaml` tag
-  is new — Docker image, unit tests, Helm chart, GitHub release.
+- `main-and-release.yaml`: on push to `main`, releases only if
+  `vars.AUTO_RELEASE == "true"` and the `VERSION.yaml` tag is new; manual
+  dispatch always releases. Builds the Docker image, runs unit tests, publishes
+  the Helm chart and the GitHub release.
 
 ## Pipeline steps
 
