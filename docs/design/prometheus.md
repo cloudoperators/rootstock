@@ -107,7 +107,7 @@ All metrics are gauges labeled with `pdu_id`; zero readings are skipped.
 
 ## 3. Prometheus configuration
 
-See `prometheus.yaml` at the repo root:
+Excerpt of `prometheus.yaml` at the repo root (one of its PDU targets):
 
 ```yaml
 scrape_configs:
