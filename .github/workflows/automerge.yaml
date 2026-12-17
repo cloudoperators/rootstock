@@ -35,6 +35,8 @@ permissions:
 
 jobs:
   guard:
+    # Forks do not have the upstream GitHub App credentials.
+    if: github.repository == 'cloudoperators/rootstock'
     runs-on: ubuntu-latest
     outputs:
       proceed: ${{ steps.check.outputs.proceed }}
