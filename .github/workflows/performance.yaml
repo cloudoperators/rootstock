@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Performance
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or SHA to benchmark (defaults to the selected workflow ref)
+        required: false
+        type: string
+      time:
+        description: Benchmark duration or iteration count (e.g. 5s or 50000x)
+        default: '5s'
+        type: string
+      count:
+        description: Repetitions per benchmark
+        default: '1'
+        type: string
+      cpu:
+        description: Comma-separated GOMAXPROCS values
+        default: '1,4'
+        type: string
+      timeout:
+        description: Go benchmark suite timeout
+        default: '10m'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (v5)
+        with:
+          go-version-file: go.mod
+      - name: Run performance tests
+        env:
+          PERFTEST_TIME: ${{ inputs.time }}
+          PERFTEST_COUNT: ${{ inputs.count }}
+          PERFTEST_CPU: ${{ inputs.cpu }}
+          PERFTEST_TIMEOUT: ${{ inputs.timeout }}
+        run: make test-performance 2>&1 | tee performance.txt
+      - name: Summarize results
+        if: always()
+        run: |
+          if [[ -f performance.txt ]]; then
+            {
+              printf '## Performance results\n\n```text\n'
+              cat performance.txt
+              printf '\n```\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (v7)
+        with:
+          name: performance
+          path: performance.txt
