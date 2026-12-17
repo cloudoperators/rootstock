@@ -35,9 +35,24 @@ and this project adheres to
     [#181](https://github.com/cloudoperators/rootstock/pull/181)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 01-01-1970
+- 10-12-2026
   - filters: Add filter configmap wiring
     [#189](https://github.com/cloudoperators/rootstock/pull/189)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 14-12-2026
+  - plugin: Snmp exporter plugin
+    [#172](https://github.com/cloudoperators/rootstock/pull/172)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+- 15-12-2026
+  - snmp: Snmp filters configmap
+    [#192](https://github.com/cloudoperators/rootstock/pull/192)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+- 01-01-1970
+  - redfish: Filter scraper
+    [#187](https://github.com/cloudoperators/rootstock/pull/187)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
@@ -120,6 +135,11 @@ and this project adheres to
     [#186](https://github.com/cloudoperators/rootstock/pull/186)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+- 14-12-2026
+  - actions: Release workflow passes version to helm-release
+    [#194](https://github.com/cloudoperators/rootstock/pull/194)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ### ⚙️ Miscellaneous
 
