@@ -22,6 +22,7 @@ const (
 
 var logger log.FullInterface
 
+// New returns the root command with all subcommands attached.
 func New() *cobra.Command {
 	cobra.OnInitialize(initCLI)
 
@@ -53,12 +54,12 @@ var (
 	).WithShorthand("l")
 	logFormat = NewParameter(
 		"log.format", "LOG_FORMAT", "log-format",
-		"if this flag is set, logs will be presented in text format - options: text, json",
+		"log format - options: text, json",
 		"json",
 	).WithShorthand("f")
 	addTrace = NewParameter(
 		"log.trace", "ADD_TRACE", "add-trace",
-		"if this flag is set, error logs will have a stacktrace appended.",
+		"append a stacktrace to error logs",
 		false,
 	)
 	tmpFolder = NewParameter(
@@ -74,7 +75,6 @@ func initCLI() {
 
 	setupViper(cliName)
 
-	// If a config file is found, read it in.
 	configErr := viper.ReadInConfig()
 
 	onConfigChange = append(onConfigChange, setLogger)
@@ -85,8 +85,7 @@ func initCLI() {
 	}
 
 	if tmpFolder.Value() == "" {
-		tmpPath := filepath.Join(workDir, "tmp")
-		viper.Set(tmpFolder.Key(), tmpPath)
+		viper.Set(tmpFolder.Key(), filepath.Join(workDir, "tmp"))
 		logger.Debug(
 			"tmp folder not set - using default",
 			"key", tmpFolder.Key(),
@@ -116,10 +115,6 @@ apis and prepares it for reporting in standardized metrics.
 		),
 		Args: cobra.ExactArgs(1),
 	}
-
-	// Here you will define your flags and configuration settings.
-	// Cobra supports persistent flags, which, if defined here,
-	// will be global for your application.
 
 	configFolder.Register(c.PersistentFlags())
 	configPath.
@@ -159,7 +154,7 @@ func setupViper(cliName string) {
 		viper.SetConfigName("." + cliName + ".yaml")
 	}
 
-	viper.AutomaticEnv() // read in environment variables that match
+	viper.AutomaticEnv()
 
 	viper.OnConfigChange(onFileChange(updateServiceConfig))
 	viper.WatchConfig()
