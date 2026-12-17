@@ -5,6 +5,7 @@
 package log
 
 import (
+	stdlog "log"
 	"log/slog"
 	"testing"
 
@@ -57,12 +58,8 @@ func TestSetDefaultLogger(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			original := defaultLogger.Load()
-			originalSlog := slog.Default()
 
-			t.Cleanup(func() {
-				defaultLogger.Store(original)
-				slog.SetDefault(originalSlog)
-			})
+			restoreDefaults(t)
 
 			SetDefaultLogger(tt.options...)
 
@@ -73,4 +70,57 @@ func TestSetDefaultLogger(t *testing.T) {
 			assert.Same(t, got.slog, slog.Default(), "slog default must follow")
 		})
 	}
+}
+
+func TestSetDefaultLoggerStdlogCaller(t *testing.T) {
+	logStdlog := func() { stdlog.Print("msg") }
+
+	tests := []struct {
+		name       string
+		options    []Option
+		wantCaller bool
+	}{
+		{name: "caller enabled", wantCaller: true},
+		{name: "caller disabled", options: []Option{WithoutCaller()}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			restoreDefaults(t)
+
+			target := newMockTarget()
+			SetDefaultLogger(append([]Option{WithInfoTarget(target), WithErrorTarget(target)}, tt.options...)...)
+
+			logStdlog()
+
+			entry := decodeSingleEntry(t, target)
+			assert.Equal(t, "msg", entry["msg"])
+
+			caller := callerOf(entry)
+			if !tt.wantCaller {
+				assert.Nil(t, caller)
+				return
+			}
+
+			require.NotNil(t, caller, "caller attribute missing")
+			assert.Equal(t, funcName(logStdlog), caller[funcKey])
+		})
+	}
+}
+
+// restoreDefaults restores the package, slog and standard log defaults on cleanup.
+func restoreDefaults(t *testing.T) {
+	t.Helper()
+
+	original := defaultLogger.Load()
+	originalSlog := slog.Default()
+	originalWriter := stdlog.Writer()
+	originalFlags := stdlog.Flags()
+
+	t.Cleanup(func() {
+		defaultLogger.Store(original)
+		slog.SetDefault(originalSlog)
+		stdlog.SetOutput(originalWriter)
+		stdlog.SetFlags(originalFlags)
+	})
 }

@@ -6,6 +6,7 @@ package log
 
 import (
 	"context"
+	"log"
 	"log/slog"
 	"sync/atomic"
 )
@@ -26,8 +27,19 @@ func Default() FullInterface {
 func SetDefaultLogger(options ...Option) {
 	l := newLogger(applyOptions(options))
 	defaultLogger.Store(l)
+	log.SetFlags(stdlogFlags(&l.options))
 	slog.SetDefault(l.slog)
 	l.logOptions("default logger configured")
+}
+
+// stdlogFlags returns standard log flags that make [slog.SetDefault] record call sites only if the caller is enabled.
+func stdlogFlags(o *loggerOptions) int {
+	flags := log.Flags() &^ (log.Lshortfile | log.Llongfile)
+	if o.addCaller {
+		flags |= log.Lshortfile
+	}
+
+	return flags
 }
 
 // Debug logs on the default logger.

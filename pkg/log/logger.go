@@ -18,8 +18,12 @@ import (
 	"go.uber.org/zap/exp/zapslog"
 )
 
-// Frames skipped to reach the call site: [runtime.Callers], callerPC, log, and the public logging function.
-const callerSkip = 4
+const (
+	// Frames skipped to reach the call site: [runtime.Callers], callerPC, log, and the public logging function.
+	callerSkip = 4
+	// zapslog assumes slog calls it directly; callerHandler and contextHandler add two frames.
+	wrapperHandlerFrames = 2
+)
 
 type logger struct {
 	slog    *slog.Logger
@@ -40,7 +44,10 @@ func newLogger(o *loggerOptions) *logger {
 	zapLogger := o.zapLogger()
 	handler := &callerHandler{
 		Handler: &contextHandler{
-			Handler: zapslog.NewHandler(zapLogger.Core(), zapslog.WithName(o.name)),
+			Handler: zapslog.NewHandler(zapLogger.Core(),
+				zapslog.WithName(o.name),
+				zapslog.WithCallerSkip(max(0, wrapperHandlerFrames+o.callerOffset)),
+			),
 		},
 	}
 

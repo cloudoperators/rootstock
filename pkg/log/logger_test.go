@@ -7,6 +7,8 @@ package log
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -237,6 +239,66 @@ func TestLoggerCaller(t *testing.T) {
 
 func logThroughWrapper(l FullInterface) {
 	l.Info("msg")
+}
+
+func TestLoggerStacktrace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		options        []Option
+		logFn          func(l FullInterface)
+		wantStacktrace bool
+	}{
+		{
+			name:           "starts at the call site",
+			logFn:          func(l FullInterface) { l.Error("msg") },
+			wantStacktrace: true,
+		},
+		{
+			name:           "starts at the call site through slog",
+			logFn:          func(l FullInterface) { slog.New(l.Handler()).Error("msg") },
+			wantStacktrace: true,
+		},
+		{
+			name:           "offset skips a wrapping function",
+			options:        []Option{WithCallerOffset(1)},
+			logFn:          func(l FullInterface) { errorThroughWrapper(l) },
+			wantStacktrace: true,
+		},
+		{
+			name:  "omitted below error level",
+			logFn: func(l FullInterface) { l.Warn("msg") },
+		},
+		{
+			name:    "omitted when disabled",
+			options: []Option{SetStacktrace(false)},
+			logFn:   func(l FullInterface) { l.Error("msg") },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			l, target := newTestLogger(t, append([]Option{SetStacktrace(true)}, tt.options...)...)
+
+			tt.logFn(l)
+
+			stacktrace, _ := decodeSingleEntry(t, target)["stacktrace"].(string)
+			if !tt.wantStacktrace {
+				assert.Empty(t, stacktrace)
+				return
+			}
+
+			firstFrame, _, _ := strings.Cut(stacktrace, "\n")
+			assert.Equal(t, funcName(tt.logFn), filepath.Base(firstFrame))
+		})
+	}
+}
+
+func errorThroughWrapper(l FullInterface) {
+	l.Error("msg")
 }
 
 func TestLoggerNilContext(t *testing.T) {
