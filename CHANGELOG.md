@@ -150,6 +150,11 @@ and this project adheres to
     [#205](https://github.com/cloudoperators/rootstock/pull/205)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - log: Correct caller reporting and trim exported api
+    [#207](https://github.com/cloudoperators/rootstock/pull/207)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ### ⚙️ Miscellaneous
 

@@ -5,64 +5,59 @@
 package log
 
 import (
+	"context"
+	"log"
 	"log/slog"
-	"os"
 	"sync/atomic"
-	"time"
-
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
 )
 
-var (
-	atomicDefault atomic.Pointer[Logger]
+var defaultLogger atomic.Pointer[logger]
 
-	defaultOptions = loggerOptions{
-		level:         zap.InfoLevel,
-		name:          "default",
-		timeFormat:    time.RFC3339,
-		jsonFormat:    true,
-		addCaller:     true,
-		callerOffset:  0,
-		addStacktrace: true,
-		infoTarget:    os.Stdout,
-		errTarget:     os.Stderr,
-		addTarget:     make([]zapcore.WriteSyncer, 0),
-	}
-)
+//nolint:gochecknoinits // guarantees a usable Default logger before any configuration
+func init() {
+	defaultLogger.Store(newLogger(defaultOptions.deepCopy()))
+}
 
 // Default returns the current default logger. Safe for concurrent use.
-func Default() *Logger {
-	return atomicDefault.Load()
+func Default() FullInterface {
+	return defaultLogger.Load()
 }
 
-// SetDefault replaces the default logger with l. Safe for concurrent use.
-func SetDefault(l *Logger) {
-	atomicDefault.Store(l)
-}
-
-// This package uses 1 init function to ensure the Default logger is present.
-//
-//nolint:gochecknoinits // enforcing a default logger per init simplifies the package significantly
-func init() {
-	atomicDefault.Store(newLogger(&defaultOptions))
-}
-
+// SetDefaultLogger replaces the default logger and the slog default. Safe for concurrent use.
 func SetDefaultLogger(options ...Option) {
-	o := defaultOptions.DeepCopy()
-	for _, option := range options {
-		option(o)
+	l := newLogger(applyOptions(options))
+	defaultLogger.Store(l)
+	log.SetFlags(stdlogFlags(&l.options))
+	slog.SetDefault(l.slog)
+	l.logOptions("default logger configured")
+}
+
+// stdlogFlags returns standard log flags that make [slog.SetDefault] record call sites only if the caller is enabled.
+func stdlogFlags(o *loggerOptions) int {
+	flags := log.Flags() &^ (log.Lshortfile | log.Llongfile)
+	if o.addCaller {
+		flags |= log.Lshortfile
 	}
 
-	l := newLogger(o)
-	atomicDefault.Store(l)
-	slog.SetDefault(l.Logger)
-	l.Debug("default logger configured",
-		slog.Group("options",
-			slog.Any("lvl", o.level),
-			slog.String("timeFormat", o.timeFormat),
-			slog.Bool("jsonFormat", o.jsonFormat),
-			slog.Bool("stacktrace", o.addStacktrace),
-		),
-	)
+	return flags
+}
+
+// Debug logs on the default logger.
+func Debug(msg string, args ...any) {
+	defaultLogger.Load().log(context.Background(), slog.LevelDebug, msg, args...)
+}
+
+// Info logs on the default logger.
+func Info(msg string, args ...any) {
+	defaultLogger.Load().log(context.Background(), slog.LevelInfo, msg, args...)
+}
+
+// Warn logs on the default logger.
+func Warn(msg string, args ...any) {
+	defaultLogger.Load().log(context.Background(), slog.LevelWarn, msg, args...)
+}
+
+// Error logs on the default logger.
+func Error(msg string, args ...any) {
+	defaultLogger.Load().log(context.Background(), slog.LevelError, msg, args...)
 }
