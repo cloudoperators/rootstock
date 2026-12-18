@@ -25,12 +25,6 @@ const (
 	wrapperHandlerFrames = 2
 )
 
-type logger struct {
-	slog    *slog.Logger
-	core    *zap.Logger
-	options loggerOptions
-}
-
 // New creates a logger from the default options overridden by options.
 func New(options ...Option) FullInterface {
 	o := applyOptions(options)
@@ -52,6 +46,12 @@ func newLogger(o *loggerOptions) *logger {
 	}
 
 	return &logger{slog: slog.New(handler), core: zapLogger, options: *o}
+}
+
+type logger struct {
+	slog    *slog.Logger
+	core    *zap.Logger
+	options loggerOptions
 }
 
 func (l *logger) logOptions(msg string) {
@@ -89,8 +89,6 @@ func (l *logger) logAttrs(ctx context.Context, level slog.Level, msg string, att
 }
 
 // orBackground mirrors slog, which treats a nil context as background.
-//
-
 func orBackground(ctx context.Context) context.Context {
 	if ctx == nil {
 		return context.Background()

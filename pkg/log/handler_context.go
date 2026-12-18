@@ -35,19 +35,20 @@ func (h *contextHandler) WithGroup(name string) slog.Handler {
 	return &contextHandler{Handler: h.Handler.WithGroup(name)}
 }
 
-// AppendCtx returns a context whose log records include attr.
-func AppendCtx(parent context.Context, attr slog.Attr) context.Context {
-	if parent == nil {
-		parent = context.Background()
+// AppendCtx returns a context whose log records include attrs.
+func AppendCtx(parent context.Context, attrs ...slog.Attr) context.Context {
+	parent = orBackground(parent)
+
+	if len(attrs) == 0 {
+		return parent
 	}
 
-	if v, ok := parent.Value(contextKey).([]slog.Attr); ok {
-		// Copy so sibling contexts derived from parent do not share a backing array.
-		attrs := make([]slog.Attr, 0, len(v)+1)
-		attrs = append(attrs, v...)
+	existing, _ := parent.Value(contextKey).([]slog.Attr)
 
-		return context.WithValue(parent, contextKey, append(attrs, attr))
-	}
+	// Copy so sibling contexts derived from parent do not share a backing array.
+	merged := make([]slog.Attr, 0, len(existing)+len(attrs))
+	merged = append(merged, existing...)
+	merged = append(merged, attrs...)
 
-	return context.WithValue(parent, contextKey, []slog.Attr{attr})
+	return context.WithValue(parent, contextKey, merged)
 }

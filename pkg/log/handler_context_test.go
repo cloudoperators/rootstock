@@ -36,6 +36,29 @@ func TestAppendCtx(t *testing.T) {
 			wantAttrs: map[string]any{"user": "alice", "tenant": "acme"},
 		},
 		{
+			name: "variadic attributes in one call",
+			buildCtx: func() context.Context {
+				return AppendCtx(context.Background(), slog.String("user", "alice"), slog.Int("id", 7))
+			},
+			wantAttrs: map[string]any{"user": "alice", "id": float64(7)},
+		},
+		{
+			name: "no attributes keeps existing",
+			buildCtx: func() context.Context {
+				ctx := AppendCtx(context.Background(), slog.String("user", "alice"))
+				return AppendCtx(ctx)
+			},
+			wantAttrs: map[string]any{"user": "alice"},
+		},
+		{
+			name: "nil parent without attributes",
+			buildCtx: func() context.Context {
+				//nolint:staticcheck // nil parent must fall back to background
+				return AppendCtx(nil)
+			},
+			wantAttrs: map[string]any{},
+		},
+		{
 			name: "nil parent",
 			buildCtx: func() context.Context {
 				//nolint:staticcheck // nil parent must fall back to background
