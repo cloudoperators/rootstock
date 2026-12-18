@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,6 +17,7 @@ import (
 	"github.com/cloudoperators/rootstock/internal/communication/rest"
 	"github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/filters/snmp"
+	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
 	"github.com/cloudoperators/rootstock/pkg/log"
 	v "github.com/cloudoperators/rootstock/pkg/version"
@@ -50,6 +50,12 @@ var (
 		"",
 	)
 )
+
+// pduCredentials holds the username and password for a single PDU.
+type pduCredentials struct {
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+}
 
 func run() *cobra.Command {
 	c := &cobra.Command{
@@ -97,7 +103,8 @@ func run() *cobra.Command {
 			)
 			fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", fs))
 
-			registerCredentialsWatchAndRunServer()
+			registerCredentialsWatch()
+			runServer(logger)
 
 			ctx := shutdown.GetContext()
 			<-ctx.Done()
@@ -122,17 +129,16 @@ func run() *cobra.Command {
 	return c
 }
 
-var (
-	serverLock sync.Mutex
-	server     rest.Server
-)
+var server rest.Server
 
-func registerCredentialsWatchAndRunServer() {
+// registerCredentialsWatch keeps the PDU credentials in sync with the
+// credentials file.
+func registerCredentialsWatch() {
 	file := filepath.Join(configFolder.Value(), redfishCredFile)
 	err := InitFileConfig(
 		file,
 		func(content []byte) error {
-			var newCreds map[string]rest.PDUCredentials
+			var newCreds map[string]pduCredentials
 			if err := yaml.Unmarshal(content, &newCreds); err != nil {
 				return fmt.Errorf("failed to parse credentials file: %w", err)
 			}
@@ -145,10 +151,8 @@ func registerCredentialsWatchAndRunServer() {
 			logger.Debug("pdu credentials registered", "pdus", keys)
 
 			if len(newCreds) == 0 {
-				logger.Warn("credentials file parsed but contains no PDUs — all probe requests will be rejected")
+				logger.Warn("credentials file parsed but contains no PDUs")
 			}
-
-			dynamicRunServer(logger, newCreds)
 
 			return nil
 		},
@@ -156,18 +160,11 @@ func registerCredentialsWatchAndRunServer() {
 	fatalOnError(err, fmt.Sprintf("failed to register file watch on %q", file))
 }
 
-func dynamicRunServer(l log.FullInterface, creds map[string]rest.PDUCredentials) {
-	serverLock.Lock()
-	defer serverLock.Unlock()
-
-	if server != nil {
-		server.Stop(shutdown.GetContext())
-	}
-
+func runServer(l log.FullInterface) {
 	server = rest.New(
 		port.Value(),
 		l,
-		creds,
+		metric.GetCache(),
 		scrapeTimeoutValue,
 		snmpExporterURL.Value(),
 	)
