@@ -62,6 +62,7 @@ func BenchmarkRedfishPipeline(b *testing.B) {
 // scrapeAll is the measured unit of work: it spreads b.N scrapes over the mock PDUs using scrapeWorkers
 // concurrent workers (times GOMAXPROCS).
 func scrapeAll(b *testing.B, pdus *mockPDUServers, scrapeWorkers int) {
+	b.Helper()
 	ctx := b.Context()
 	b.SetParallelism(scrapeWorkers)
 	b.ReportAllocs()
