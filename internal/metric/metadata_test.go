@@ -61,6 +61,13 @@ func TestNewMeta(t *testing.T) {
 			raw:     `{"Name": `,
 			wantErr: "unmarshalling metadata",
 		},
+		{
+			name:     "returns error on invalid protocol",
+			raw:      `{"Name": "pdu-1"}`,
+			deviceIP: "10.0.0.1",
+			protocol: "modbus",
+			wantErr:  `invalid protocol "modbus"`,
+		},
 	}
 
 	for _, tt := range tests {
