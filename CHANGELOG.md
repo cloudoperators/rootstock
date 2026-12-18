@@ -155,6 +155,10 @@ and this project adheres to
     [#207](https://github.com/cloudoperators/rootstock/pull/207)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+  - greenhouse: Add extra manifest to rootstock chart
+    [#197](https://github.com/cloudoperators/rootstock/pull/197)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### ⚙️ Miscellaneous
 
