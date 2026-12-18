@@ -64,6 +64,18 @@
       "matchStrings": [
         "--cli-version\\s+(?<currentValue>\\S+)\\s+#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Bump the pinned Greenhouse ref used by the local Greenhouse-in-kind setup",
+      "managerFilePatterns": [
+        "/^hack/greenhouse/control\\.sh$/"
+      ],
+      "matchStrings": [
+        "GREENHOUSE_REF=\"\\$\\{GREENHOUSE_REF:-(?<currentValue>v?(?:\\d+\\.){1,2}\\d+)\\}\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "cloudoperators/greenhouse"
     }
   ],
   "packageRules": [
@@ -142,6 +154,20 @@
       ],
       "matchDepNames": [
         "fgrosse/go-coverage-report"
+      ],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "groupName": "greenhouse (local dev)",
+      "groupSlug": "greenhouse",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "github-releases"
+      ],
+      "matchDepNames": [
+        "cloudoperators/greenhouse"
       ],
       "minimumReleaseAge": "14 days"
     },
