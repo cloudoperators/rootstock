@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Helm chart for [rootstock](https://github.com/cloudoperators/rootstock), a
 data-center energy/power telemetry collector that scrapes Redfish targets and
-exposes Prometheus metrics via a multi-target probe pattern. Compatible with
+exposes the cached metrics to Prometheus on `/probe`. Compatible with
 [Greenhouse](https://github.com/cloudoperators/greenhouse) plugins (see
 `k8s_configuration/plugindefinition.yaml`).
 
@@ -168,9 +168,9 @@ See [`values.yaml`](./values.yaml) for the full list. Key options:
 
 ## Endpoints
 
-rootstock serves `/healthz`, `/ready`, `/metrics`, and the multi-target
-`/probe?target=<redfish-url>&labels=<pdu_id>` on `rootstock.port` (default
-9220).
+rootstock serves `/healthz`, `/ready`, `/metrics`, and `/probe` on
+`rootstock.port` (default 9220). `/probe` returns the whole metric cache;
+`/probe?from=<RFC3339>` drops metrics older than the given timestamp.
 
 ## SNMP exporter (optional separate deployment)
 

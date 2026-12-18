@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -304,6 +305,90 @@ func TestMetricCacheDelete(t *testing.T) {
 	}
 }
 
+func TestMetricCachePrometheusMetrics(t *testing.T) {
+	t.Parallel()
+
+	older := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	newer := older.Add(5 * time.Minute)
+
+	tests := []struct {
+		name       string
+		seed       []Metric
+		from       time.Time
+		wantValues []float64
+		wantErr    string
+	}{
+		{
+			name:       "empty cache renders nothing",
+			wantValues: []float64{},
+		},
+		{
+			name: "zero from renders all metrics",
+			seed: []Metric{
+				New("a", map[string]string{"pdu_id": "1"}, 1, Gauge, "help", &older, nil),
+				New("a", map[string]string{"pdu_id": "2"}, 2, Gauge, "help", &newer, nil),
+			},
+			wantValues: []float64{1, 2},
+		},
+		{
+			name: "from skips metrics older than from",
+			seed: []Metric{
+				New("a", map[string]string{"pdu_id": "1"}, 1, Gauge, "help", &older, nil),
+				New("a", map[string]string{"pdu_id": "2"}, 2, Gauge, "help", &newer, nil),
+			},
+			from:       older.Add(time.Second),
+			wantValues: []float64{2},
+		},
+		{
+			name: "from keeps metrics at exactly from",
+			seed: []Metric{
+				New("a", map[string]string{"pdu_id": "1"}, 1, Gauge, "help", &older, nil),
+			},
+			from:       older,
+			wantValues: []float64{1},
+		},
+		{
+			name: "unrenderable metric is skipped and reported",
+			seed: []Metric{
+				New("a", map[string]string{"pdu_id": "1"}, 1, Gauge, "help", &older, nil),
+				New("a", map[string]string{"\xff": "1"}, 2, Gauge, "help", &older, nil),
+			},
+			wantValues: []float64{1},
+			wantErr:    "failed to render metric",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newCache(t)
+			for _, m := range tt.seed {
+				c.Upsert(m)
+			}
+
+			got, err := c.PrometheusMetrics(tt.from)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			values := make([]float64, 0, len(got))
+
+			for _, m := range got {
+				var out dto.Metric
+				require.NoError(t, m.Write(&out))
+
+				values = append(values, out.GetGauge().GetValue())
+			}
+
+			assert.ElementsMatch(t, tt.wantValues, values)
+		})
+	}
+}
+
 // TestMetricCacheConcurrency exercises the async-update vs. scrape pattern: writers
 // call Upsert on a shared cached metric while readers snapshot all metrics via GetAll.
 // Thread safety is ensured by the cache, so both paths go through its lock. Run
@@ -346,6 +431,10 @@ func TestMetricCacheConcurrency(t *testing.T) {
 				// against concurrent Upsert calls.
 				all := c.GetAll()
 				assert.Contains(t, all, key)
+
+				rendered, err := c.PrometheusMetrics(time.Time{})
+				assert.NoError(t, err)
+				assert.Len(t, rendered, 1)
 			}
 		}()
 	}

@@ -4,9 +4,13 @@
 package metric
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"sync"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // ErrMetricNotFound is returned when a cache lookup or delete targets a key
@@ -83,6 +87,33 @@ func (c *cache) GetAll() map[ID]Metric {
 	maps.Copy(res, c.data)
 
 	return res
+}
+
+// PrometheusMetrics renders under the read lock, so it cannot race with Upsert.
+func (c *cache) PrometheusMetrics(from time.Time) ([]prometheus.Metric, error) {
+	c.lock.RLock()
+	defer c.lock.RUnlock()
+
+	res := make([]prometheus.Metric, 0, len(c.data))
+
+	var errs []error
+
+	for _, m := range c.data {
+		if m.Read().Timestamp.Before(from) {
+			continue
+		}
+
+		pm, err := m.PrometheusMetric()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to render metric %q: %w", m.ID(), err))
+
+			continue
+		}
+
+		res = append(res, pm)
+	}
+
+	return res, errors.Join(errs...)
 }
 
 // Delete removes the metric stored under key. It returns ErrMetricNotFound if the

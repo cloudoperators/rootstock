@@ -17,10 +17,15 @@ type Cache interface {
 	// Get returns the metric stored under key, or an error if it is absent.
 	//
 	// The returned Metric is not safe to read concurrently with Upsert; callers
-	// that only need to render metrics for Prometheus should use Render instead.
+	// that only need to render metrics for Prometheus should use
+	// PrometheusMetrics instead.
 	Get(key ID) (Metric, error)
 	// GetAll returns the current content of the cache
 	GetAll() map[ID]Metric
+	// PrometheusMetrics renders every cached metric with a timestamp at or after
+	// from; a zero from renders all. Metrics that fail to render are skipped and
+	// their errors joined.
+	PrometheusMetrics(from time.Time) ([]prometheus.Metric, error)
 	// Delete removes the metric stored under key. It returns an error if the key is
 	// absent.
 	Delete(key ID) error
