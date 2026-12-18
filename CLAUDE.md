@@ -70,19 +70,17 @@ Always use these commands:
 
 ### Request flow
 
-Rootstock exposes a **multi-target probe pattern** — Prometheus scrapes
-`/probe?target=<pdu-url>&labels=<pdu-id>` rather than `/metrics` directly. For
-each probe request, the server:
+Scrapers fill the process-wide metric cache (`metric.GetCache()`) in the
+background. Prometheus scrapes `/probe`, which never contacts a PDU. Requests
+with a `module` parameter are proxied to the SNMP exporter instead; all others:
 
-1. Looks up PDU credentials from the in-memory credentials map
-2. Creates a per-request `redfish.Client` pointing at the target URL
-3. Creates a per-request `prometheus.Collector` backed by that client
-4. Registers the collector in a temporary `prometheus.Registry`
-5. Serves the Prometheus text format back to the caller
-
-Each scrape creates a fresh Redfish client and collector. The collector calls
-`GetPERackPDUMetrics` and `GetPERackPDU` directly, without calling `Login` or
-`Close`.
+1. Parses the optional `from` parameter (RFC3339; invalid → 400)
+2. Registers an unchecked collector over the cache in a temporary
+   `prometheus.Registry`
+3. Renders cached metrics with a timestamp at or after `from` via
+   `Cache.PrometheusMetrics` (under the cache lock)
+4. Serves the Prometheus text format, one family per metric name, with sample
+   timestamps
 
 ### Package layout
 
@@ -90,18 +88,18 @@ Each scrape creates a fresh Redfish client and collector. The collector calls
 main.go                              entrypoint; sets build-time version vars
 cmd/                                 Cobra CLI wiring
   new.go                             root command, viper config, logger setup
-  run.go                             `run` subcommand; watches redfish_pdus.yaml + filters_{redfish,snmp}.yaml; owns server lifecycle
+  run.go                             `run` subcommand; watches redfish_pdus.yaml + filters_{redfish,snmp}.yaml; starts the server
   mountfile.go                       live-reloading file watcher (fsnotify) used for credentials and filters
   utils.go                           CLI parameter helper (flag/env/config binding via viper)
 internal/
   communication/rest/server.go       chi HTTP server; /probe, /metrics, /healthz, /ready
-  collectors/prometheus/collector.go prometheus.Collector implementation; calls redfish.Client
-  collectors/cache/                  generic thread-safe in-memory cache (used for future caching)
+  communication/rest/probe.go        /probe handler; serves the metric cache
+  collectors/cache/                  generic thread-safe in-memory cache
   filters/redfish/                   Redfish routes + metric rules per protocol/manufacturer (filters_redfish.yaml)
   filters/snmp/                      SNMP translation layer: metric/label removals and renames (filters_snmp.yaml)
-  redfish/client.go                  raw Redfish HTTP client (session auth, TLS, JSON decode)
-  redfish/collector.go               (stub) planned wiring of client → metrics
-  redfish/definition.go              (stub) planned metric name/label declarations
+  manager/                           schedules scrape jobs per device across workers
+  metric/                            metric type and process-wide metric cache
+  redfish/                           Redfish scraper; upserts metrics into the metric cache
   shutdown/                          graceful shutdown helper
 pkg/
   log/                               structured logger built on zap
@@ -114,9 +112,8 @@ k8s_configuration/
 ### Configuration and live reload
 
 Config is read from `.rootstock.yaml` (viper) **and** a separate
-`redfish_pdus.yaml` file watched by `InitFileConfig` (fsnotify). When
-`redfish_pdus.yaml` changes at runtime, the server is torn down and restarted
-with the new credentials map — no restart of the binary is needed. Config
+`redfish_pdus.yaml` file watched by `InitFileConfig` (fsnotify). Changes are
+reloaded at runtime without restarting the binary or the server. Config
 precedence (lowest to highest): defaults → config file → env vars → CLI flags.
 
 Two filter files in the same config folder are watched the same way and reloaded
@@ -143,9 +140,6 @@ pdu2:
   username: admin
   password: other
 ```
-
-The PDU ID key (e.g. `pdu1`) must match the `labels` query parameter on probe
-requests.
 
 ### TLS
 

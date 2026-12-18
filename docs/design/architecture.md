@@ -234,13 +234,14 @@ TODO: add details on implementation
 TODO: refine
 
 ```text
-GET /metrics?target=<host>
+GET /probe[?from=<RFC3339>]
 ```
 
-**Description:** Main endpoint for Prometheus scraping using multi-target
-pattern.
+**Description:** Prometheus scrape endpoint. Returns the whole metric cache;
+`from` drops metrics older than the given timestamp (invalid value → 400).
 
-**Response:** Prometheus exposition format with PDU metrics
+**Response:** Prometheus exposition format with PDU metrics and their scrape
+timestamps
 
 #### 4.1.2 Health and Readiness
 
