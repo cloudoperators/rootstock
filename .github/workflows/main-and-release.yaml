@@ -3,22 +3,8 @@
 
 name: Main/Release
 
-# The release workflow can run in two modes:
-#   * Automatically on every push to main   -> set repository variable
-#                                               AUTO_RELEASE to "true".
-#   * Manually                              -> triggered via the
-#                                               "Run workflow" button
-#                                               (workflow_dispatch), regardless
-#                                               of the AUTO_RELEASE value.
-#
-# On push to main the release only proceeds when AUTO_RELEASE == "true" AND the
-# version in VERSION.yaml has not been released yet (i.e. no matching tag
-# exists). This prevents re-releasing on pushes that did not bump the version
-# (for example the "[skip ci]" changelog commits).
-#
-# The CHANGELOG.md and VERSION.yaml are NOT updated here: they are already kept
-# up to date by the automerge / changelog_version workflow before the merge to
-# main happens.
+# Releases on manual dispatch, or on push when vars.AUTO_RELEASE == "true".
+# Skipped if the VERSION.yaml tag exists. CHANGELOG/VERSION are bumped by automerge.
 
 on:
   push:
@@ -68,14 +54,12 @@ jobs:
           AUTO_RELEASE: ${{ vars.AUTO_RELEASE }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          # Manual runs always release; pushes only when AUTO_RELEASE == "true".
           if [ "$EVENT_NAME" = "push" ] && [ "$AUTO_RELEASE" != "true" ]; then
             echo "AUTO_RELEASE is not enabled; skipping release on push."
             echo "release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # Do not release a version that has already been tagged.
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
             echo "Tag ${TAG} already exists; nothing to release."
             echo "release=false" >> "$GITHUB_OUTPUT"
@@ -90,8 +74,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # This is used to complete the identity challenge
-      # with sigstore/fulcio when running outside of PRs.
+      # sigstore/fulcio identity challenge outside of PRs.
       id-token: write
       security-events: write
     secrets: inherit
@@ -108,8 +91,7 @@ jobs:
       upload-coverage: true
       coverage-artifact-name: code-coverage
       coverage-path: coverage.out
-    # The uploaded "code-coverage" artifact serves as the baseline that the CI
-    # workflow compares pull request coverage against (see hack/coverage_report.sh).
+    # Baseline artifact for PR coverage diffs (hack/coverage_report.sh).
 
   helm-release:
     needs: [gate]
@@ -146,23 +128,21 @@ jobs:
           TAG: ${{ needs.gate.outputs.tag }}
           MAJOR_TAG: ${{ needs.gate.outputs.major_tag }}
         run: |
-          # Extract the release notes for this version from the changelog.
           # Changelog entries look like: "- (0.1.0 - ...) ...".
-          RELEASE_NOTES=$(
-            awk \
-              -v ver="${VERSION}" \
-              'BEGIN{pat="^- \\(" ver " -"} $0 ~ pat{capture=1; print; next} capture && /^  /{print; next} capture{capture=0}' \
-              CHANGELOG.md \
-          )
+          # shellcheck disable=SC2016
+          notes_awk='BEGIN{pat="^- \\(" ver " -"}
+            $0 ~ pat{capture=1; print; next}
+            capture && /^  /{print; next}
+            capture{capture=0}'
+          RELEASE_NOTES=$(awk -v ver="${VERSION}" "$notes_awk" CHANGELOG.md)
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Create the full version tag v${major}.${minor}.${patch}.
           git tag -a "$TAG" -m "Release $TAG"
           git push origin "$TAG"
 
-          # Move the major version tag v${major} to the released commit.
+          # Float the major tag to the latest release.
           git tag -fa "$MAJOR_TAG" -m "Release $TAG"
           git push --force origin "$MAJOR_TAG"
 
