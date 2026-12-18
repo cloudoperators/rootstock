@@ -1,35 +1,40 @@
-# Manual to test Prometheus collector locally
+# Test the Prometheus collector locally
 
-To test the Prometheus collector locally you can run the make command
-`make prometheus-local-run`, which will:
+```shell
+make prometheus-local-run       # build, start mockup + Prometheus, run rootstock
+make prometheus-local-cleanup   # stop and remove the Docker containers
+```
 
-1. Build the Go binary
-2. Spin up the Redfish mockup server
-3. Spin up local Prometheus collector
-4. Run the Go binary with test Redfish credentials (password from file, default
-   username)
+`make prometheus-local-run` runs, in order:
 
-The Prometheus collector uses the `prometheus.yaml` config file, which
-configures probing the rootstock service every 30 seconds with 2 targets (PDU
-IDs "1" and "2"). The mock Redfish server returns values stored in the
-`testdata/pdu-mockup/redfish/v1` directory.
+1. `build` — compile `bin/rootstock`
+2. `mockup-start` — start the Redfish mockup server
+3. `prometheus-collector-start` — start Prometheus in Docker
+4. `run-redfish` — run the binary with `--config-folder tmp`
 
-## Available Commands
+> **Known issue:** `run-redfish` still passes the removed
+> `--redfish-credentials-file` flag and exits with `unknown flag`. Until the
+> Makefile is fixed, run step 4 manually:
+> `./bin/rootstock run --config-folder tmp`.
 
-- `make prometheus-local-run` - Full setup and run the server
-- `make prometheus-local-setup` - Only setup (build, start mockup, start
+- Prometheus uses `prometheus.yaml`: probes `/probe` every 30s with two targets
+  (PDU IDs `1` and `2`, passed as `labels`).
+- The mockup serves `testdata/pdu-mockup/redfish/v1`.
+- Rootstock looks up credentials for each PDU ID in `tmp/redfish_pdus.yaml`; add
+  entries `"1"` and `"2"` (see
+  [local development](../local_development.md#1-time-config-preparation)).
+
+## Available commands
+
+- `make prometheus-local-run` — full setup and run
+- `make prometheus-local-setup` — setup only (build, start mockup, start
   Prometheus)
-- `make prometheus-local-cleanup` - Teardown (stop and remove Docker containers)
-- `make run-redfish` - Run the rootstock binary with default username (password
-  from file, default username)
+- `make prometheus-local-cleanup` — teardown
+- `make run-redfish` — build and run the binary only
 
-## Accessing Services
+## Accessing services
 
-- **Rootstock server**: http://localhost:9220
-  - Probe endpoint:
-    http://localhost:9220/probe?target=http://localhost:8000&labels=1
-- **Prometheus UI**: http://localhost:9090
-- **Redfish mockup**: http://localhost:8000
-
-After finishing testing, run `make prometheus-local-cleanup` to remove Docker
-containers related to the test.
+- Rootstock: http://localhost:9220
+  - Probe: http://localhost:9220/probe?target=http://localhost:8000&labels=1
+- Prometheus UI: http://localhost:9090
+- Redfish mockup: http://localhost:8000
