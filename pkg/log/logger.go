@@ -180,6 +180,6 @@ func (l *logger) Sync() {
 	}
 
 	if err := l.core.Sync(); err != nil && !errors.Is(err, syscall.ENOTTY) && !errors.Is(err, syscall.EINVAL) {
-		fmt.Fprintf(os.Stderr, "failed to sync logger: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "failed to sync logger: %v\n", err)
 	}
 }

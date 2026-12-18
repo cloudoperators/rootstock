@@ -30,6 +30,11 @@ type Scraper interface {
 // Option configures a [Scraper] created by [New].
 type Option func(*scraper)
 
+// WithHTTPClient overrides the HTTP client used to reach the targets.
+func WithHTTPClient(client *http.Client) Option {
+	return func(s *scraper) { s.httpClient = client }
+}
+
 // WithCache makes the scraper upsert its metrics into c instead of the
 // process-wide [metric.GetCache] singleton. This is used to collect the result
 // of a single on-demand probe in isolation. A nil c is ignored.
