@@ -15,7 +15,6 @@ const (
 	branchesRoute = "/redfish/v1/PowerEquipment/RackPDUs/#/Branches/#"
 )
 
-// exampleFilterContent is the example filter definition used across the tests.
 const exampleFilterContent = `common:
   labels:
     commonIDs: &commonIDs
@@ -105,7 +104,6 @@ filters:
               <<: *commonIDs
 `
 
-// filterContentMultiManuf defines two manufacturers under the redfish protocol.
 const filterContentMultiManuf = `filters:
   redfish:
     Panduit:
@@ -124,9 +122,7 @@ const filterContentMultiManuf = `filters:
             type: counter
 `
 
-// filterContentA and filterContentB are two distinct filter definitions used to
-// exercise reloading: Update(A) followed by Update(B) must fully replace A's
-// content with B's.
+// Update(A) then Update(B) must fully replace A.
 const filterContentA = `filters:
   redfish:
     Panduit:
@@ -152,8 +148,6 @@ const filterContentB = `filters:
             type: counter
 `
 
-// filterContentDuplicateRule has two rules with the same (key, labels)
-// combination within a single route, which validateFilters rejects.
 const filterContentDuplicateRule = `filters:
   redfish:
     Panduit:
@@ -168,8 +162,6 @@ const filterContentDuplicateRule = `filters:
             type: gauge
 `
 
-// filterContentUnknownProtocol declares a protocol that is not one of the known
-// protocols, which buildFilterFile rejects.
 const filterContentUnknownProtocol = `filters:
   bogus:
     Panduit:
@@ -181,8 +173,7 @@ const filterContentUnknownProtocol = `filters:
             type: gauge
 `
 
-// rulesByID keys the given rules by their id, mirroring how Update stores rules
-// within a route. It panics on a duplicate id so test data stays unambiguous.
+// rulesByID panics on duplicate IDs to keep test data unambiguous.
 func rulesByID(rules ...Rule) map[metric.ID]Rule {
 	out := make(map[metric.ID]Rule, len(rules))
 	for _, rule := range rules {
@@ -197,11 +188,9 @@ func rulesByID(rules ...Rule) map[metric.ID]Rule {
 	return out
 }
 
-// wantMultiManuf is the fully-resolved filterConfig expected after parsing
-// filterContentMultiManuf, including the origin labels injected by Update.
 var wantMultiManuf = filterFile[Rules]{Filters: filters[Rules]{
 	metric.Redfish: {
-		"Panduit": manufactorerFilters[Rules]{
+		"Panduit": manufacturerFilters[Rules]{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
 			Rules: Rules{
 				metricsRoute: rulesByID(
@@ -218,7 +207,7 @@ var wantMultiManuf = filterFile[Rules]{Filters: filters[Rules]{
 				),
 			},
 		},
-		"Raritan": manufactorerFilters[Rules]{
+		"Raritan": manufacturerFilters[Rules]{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
 			Rules: Rules{
 				metricsRoute: rulesByID(
@@ -238,11 +227,9 @@ var wantMultiManuf = filterFile[Rules]{Filters: filters[Rules]{
 	},
 }}
 
-// wantFilterA and wantFilterB are the fully-resolved filterConfig values
-// expected after parsing filterContentA and filterContentB respectively.
 var wantFilterA = filterFile[Rules]{Filters: filters[Rules]{
 	metric.Redfish: {
-		"Panduit": manufactorerFilters[Rules]{
+		"Panduit": manufacturerFilters[Rules]{
 			Metadata: "/redfish/v1/PowerEquipment/RackPDUs/#",
 			Rules: Rules{
 				metricsRoute: rulesByID(
@@ -264,7 +251,7 @@ var wantFilterA = filterFile[Rules]{Filters: filters[Rules]{
 
 var wantFilterB = filterFile[Rules]{Filters: filters[Rules]{
 	metric.SNMP: {
-		"APC": manufactorerFilters[Rules]{
+		"APC": manufacturerFilters[Rules]{
 			Metadata: "/snmp",
 			Rules: Rules{
 				"/snmp/power": rulesByID(
@@ -294,10 +281,6 @@ var wantFilterB = filterFile[Rules]{Filters: filters[Rules]{
 	},
 }}
 
-// exampleRuleLabels builds the resolved label set that Update attaches to a rule
-// in the example filter for the given route. It merges the common ID labels
-// (resolved from the YAML alias), the origin labels injected by Update, and any
-// extra per-rule labels.
 func exampleRuleLabels(route string, extra map[string]string) map[string]string {
 	labels := map[string]string{
 		"uri":             `."@odata.id"`,
@@ -311,8 +294,6 @@ func exampleRuleLabels(route string, extra map[string]string) map[string]string 
 	return labels
 }
 
-// wantExampleRedfishPanduitRules is the fully-resolved set of rules returned by
-// GetRules(Redfish, "Panduit") for exampleFilterContent, keyed by route and id.
 var wantExampleRedfishPanduitRules = Rules{
 	metricsRoute: rulesByID(
 		Rule{

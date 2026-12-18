@@ -14,10 +14,8 @@ import (
 	"github.com/cloudoperators/rootstock/internal/metric"
 )
 
-// Rule describes a single metric extracted from a Redfish response. The value
-// for each field can either be an explicit value, for setting key-value pairs
-// in the resulting metric, or it can be a reference (identified by a leading ".")
-// to a value in the Redfish response.
+// Rule describes a single metric extracted from a Redfish response. Each field is
+// either a literal or a selector into the response, marked by a leading ".".
 type Rule struct {
 	Key    string            `yaml:"key"`
 	Value  string            `yaml:"value"`
@@ -26,8 +24,7 @@ type Rule struct {
 	Labels map[string]string `yaml:"labels"`
 }
 
-// Apply unmarshals the raw JSON document and uses the Rule to produce a single
-// model.Metric.
+// Apply builds a metric from the raw JSON document; route overrides the route label.
 func (r *Rule) Apply(raw []byte, route string, timestamp *time.Time, meta metric.Metadata) (metric.Metric, error) {
 	var doc any
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -80,15 +77,11 @@ func (r *Rule) Apply(raw []byte, route string, timestamp *time.Time, meta metric
 	return metric.New(key, labels, value, valType, help, timestamp, meta), nil
 }
 
-// isValue reports whether the given string is a literal value rather than a
-// dot-prefixed path selector.
-func isValue(s string) bool {
+func isLiteral(s string) bool {
 	return !strings.HasPrefix(s, ".")
 }
 
-// validate checks that the rule can be applied: key and value must be set and
-// the type must be a known metric type. It catches broken filter definitions
-// at load time instead of on every scrape.
+// validate catches broken filter definitions at load time instead of on every scrape.
 func (r *Rule) validate() error {
 	if r.Key == "" {
 		return errors.New("key must not be empty")
@@ -105,7 +98,6 @@ func (r *Rule) validate() error {
 	return nil
 }
 
-// castType maps a rule's textual type to the model metric type.
 func castType(t string) (metric.Type, error) {
 	switch metric.Type(t) {
 	case metric.Gauge:
@@ -117,13 +109,9 @@ func castType(t string) (metric.Type, error) {
 	}
 }
 
-// resolve returns the value extracted from the doc, given the selector:
-//   - if the selector starts with a dot, it walks doc following the dot-separated
-//     selector and returns the node found at that path. Keys containing
-//     special characters may be quoted, e.g. `."@odata.id"`.
-//   - otherwise the selector is returned as value
+// resolve returns literals as-is and walks doc for selectors. Quote keys containing dots, e.g. `."@odata.id"`.
 func resolve(doc any, selector string) (any, error) {
-	if isValue(selector) {
+	if isLiteral(selector) {
 		return selector, nil
 	}
 
@@ -150,8 +138,7 @@ func resolve(doc any, selector string) (any, error) {
 	return node, nil
 }
 
-// parseSelector splits a dot-prefixed selector into its individual keys,
-// honoring double-quoted segments so keys may themselves contain dots.
+// parseSelector splits a selector into keys; double-quoted keys may contain dots.
 func parseSelector(selector string) ([]string, error) {
 	var (
 		segments []string
@@ -160,7 +147,7 @@ func parseSelector(selector string) ([]string, error) {
 		started  bool
 	)
 
-	// Drop the leading dot so the loop sees segment separators uniformly.
+	// Index 1 skips the leading dot.
 	for i := 1; i < len(selector); i++ {
 		c := selector[i]
 
@@ -184,7 +171,7 @@ func parseSelector(selector string) ([]string, error) {
 		return nil, fmt.Errorf("invalid selector %q: unterminated quote", selector)
 	}
 
-	// Append the trailing segment. started guards against a stray trailing dot.
+	// started keeps a quoted empty key ("") but drops a trailing dot.
 	if started || cur.Len() > 0 {
 		segments = append(segments, cur.String())
 	}
@@ -196,7 +183,6 @@ func parseSelector(selector string) ([]string, error) {
 	return segments, nil
 }
 
-// toFloat64 converts a JSON-decoded node into a float64.
 func toFloat64(node any) (float64, error) {
 	switch v := node.(type) {
 	case float64:
@@ -222,7 +208,7 @@ func toFloat64(node any) (float64, error) {
 	}
 }
 
-// stringify renders a JSON-decoded node as a label string.
+// stringify renders a JSON node as a label value; nil becomes "".
 func stringify(node any) string {
 	switch v := node.(type) {
 	case string:

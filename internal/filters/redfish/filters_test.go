@@ -20,10 +20,7 @@ func TestUpdate(t *testing.T) {
 		filterContent []string
 		wantErr       string
 		want          []filterFile[Rules]
-		// wantFull asserts filterConfig deep-equals the corresponding want
-		// entry after each Update. When false, only the presence of each want
-		// entry's protocol/manufacturer keys is checked (used for the large
-		// example file whose full content is impractical to inline).
+		// wantFull deep-compares; otherwise only protocol/manufacturer keys are checked (example file is too large).
 		wantFull bool
 	}{
 		{
@@ -49,7 +46,7 @@ func TestUpdate(t *testing.T) {
 			wantErr:       "parsing filter content error",
 		},
 		{
-			name:          "returns error when validateFilters fails",
+			name:          "returns error on duplicate rule",
 			filterContent: []string{filterContentDuplicateRule},
 			wantErr:       "duplicate rule",
 		},
@@ -109,7 +106,6 @@ func TestUpdate(t *testing.T) {
 }
 
 func TestGetRoutes(t *testing.T) {
-	// filter content for all cases in this test
 	require.NoError(t, Update([]byte(exampleFilterContent)))
 
 	tests := []struct {
@@ -168,7 +164,6 @@ func TestGetRoutes(t *testing.T) {
 }
 
 func TestGetRules(t *testing.T) {
-	// filter content for all cases in this test
 	require.NoError(t, Update([]byte(exampleFilterContent)))
 
 	tests := []struct {
@@ -209,7 +204,54 @@ func TestGetRules(t *testing.T) {
 	}
 }
 
-func TestGetRule(t *testing.T) {
+func TestGetMetaRoute(t *testing.T) {
+	require.NoError(t, Update([]byte(exampleFilterContent)))
+
+	tests := []struct {
+		name         string
+		protocol     metric.Protocol
+		manufacturer string
+		want         string
+		wantErr      string
+	}{
+		{
+			name:         "returns metadata route for redfish/Panduit",
+			protocol:     metric.Redfish,
+			manufacturer: "Panduit",
+			want:         "/redfish/v1/PowerEquipment/RackPDUs/#",
+		},
+		{
+			name:         "returns error for protocol without filters",
+			protocol:     metric.SNMP,
+			manufacturer: "Panduit",
+			wantErr:      "unknown protocol",
+		},
+		{
+			name:         "returns error for unknown manufacturer",
+			protocol:     metric.Redfish,
+			manufacturer: "Unknown",
+			wantErr:      "unknown manufacturer",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := GetMetaRoute(tt.protocol, tt.manufacturer)
+
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestGetRulesByRoute(t *testing.T) {
 	require.NoError(t, Update([]byte(exampleFilterContent)))
 
 	tests := []struct {
@@ -292,14 +334,12 @@ func TestBuildFilterFile(t *testing.T) {
 		metaRoute = "/redfish/v1/PowerEquipment/RackPDUs/#"
 	)
 
-	// rule returns a valid gauge rule for key with the given labels.
-	rule := func(key string, labels map[string]string) Rule {
+	gaugeRule := func(key string, labels map[string]string) Rule {
 		return Rule{Key: key, Value: ".PowerWatts.Reading", Type: "gauge", Labels: labels}
 	}
 	ids := map[string]string{"id": ".Id"}
 
-	// redfish wraps the given manufacturer definition into a redfish filter file.
-	redfish := func(mf manufactorerFilters[rulesRaw]) filterFile[rulesRaw] {
+	redfishPanduit := func(mf manufacturerFilters[rulesRaw]) filterFile[rulesRaw] {
 		return filterFile[rulesRaw]{Filters: filters[rulesRaw]{metric.Redfish: {"Panduit": mf}}}
 	}
 
@@ -310,85 +350,85 @@ func TestBuildFilterFile(t *testing.T) {
 	}{
 		{
 			name: "unique (key, labels) within a route passes",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
-				rule("power_watts", ids),
-				rule("energy_kwh", ids),
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				gaugeRule("power_watts", ids),
+				gaugeRule("energy_kwh", ids),
 			}}}),
 		},
 		{
 			name: "same key with different labels within a route passes",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
-				rule("power_watts", map[string]string{"line": "L1"}),
-				rule("power_watts", map[string]string{"line": "L2"}),
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				gaugeRule("power_watts", map[string]string{"line": "L1"}),
+				gaugeRule("power_watts", map[string]string{"line": "L2"}),
 			}}}),
 		},
 		{
 			name: "same (key, labels) across different routes passes",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{
-				route:        {rule("power_watts", ids)},
-				route + "/2": {rule("power_watts", ids)},
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{
+				route:        {gaugeRule("power_watts", ids)},
+				route + "/2": {gaugeRule("power_watts", ids)},
 			}}),
 		},
 		{
 			name: "counter type passes",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
 				{Key: "energy_kwh", Value: ".EnergykWh.Reading", Type: "counter"},
 			}}}),
 		},
 		{
 			name: "manufacturer without rules passes",
-			raw:  redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute}),
+			raw:  redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute}),
 		},
 		{
 			name: "duplicate (key, labels) within a route fails",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
-				rule("power_watts", ids),
-				rule("power_watts", ids),
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+				gaugeRule("power_watts", ids),
+				gaugeRule("power_watts", ids),
 			}}}),
 			wantErr: "duplicate rule",
 		},
 		{
 			name: "unknown protocol fails",
 			raw: filterFile[rulesRaw]{Filters: filters[rulesRaw]{"bogus": {
-				"Panduit": {Metadata: metaRoute, Rules: rulesRaw{route: {rule("power_watts", ids)}}},
+				"Panduit": {Metadata: metaRoute, Rules: rulesRaw{route: {gaugeRule("power_watts", ids)}}},
 			}}},
 			wantErr: "unknown protocol",
 		},
 		{
 			name: "manufacturer without metadata route passes",
-			raw:  redfish(manufactorerFilters[rulesRaw]{Rules: rulesRaw{route: {rule("power_watts", ids)}}}),
+			raw:  redfishPanduit(manufacturerFilters[rulesRaw]{Rules: rulesRaw{route: {gaugeRule("power_watts", ids)}}}),
 		},
 		{
 			name: "unknown metric type fails",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
 				{Key: "power_watts", Value: ".PowerWatts.Reading", Type: "nope"},
 			}}}),
 			wantErr: `rule "power_watts": unknown metric type "nope"`,
 		},
 		{
 			name: "missing metric type fails",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
 				{Key: "power_watts", Value: ".PowerWatts.Reading"},
 			}}}),
 			wantErr: `unknown metric type ""`,
 		},
 		{
 			name: "empty key fails",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
 				{Value: ".PowerWatts.Reading", Type: "gauge"},
 			}}}),
 			wantErr: "key must not be empty",
 		},
 		{
 			name: "empty value fails",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
 				{Key: "power_watts", Type: "gauge"},
 			}}}),
 			wantErr: `value of rule "power_watts" must not be empty`,
 		},
 		{
 			name: "invalid rule error names its origin",
-			raw: redfish(manufactorerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
+			raw: redfishPanduit(manufacturerFilters[rulesRaw]{Metadata: metaRoute, Rules: rulesRaw{route: {
 				{Key: "power_watts", Type: "gauge"},
 			}}}),
 			wantErr: `invalid rule within protocol "redfish" manufacturer "Panduit" route "` + route + `"`,
@@ -444,39 +484,50 @@ func TestIsEmpty(t *testing.T) {
 	}
 }
 
-// TestConcurrentAccess exercises simultaneous Update writes and Get* reads so
-// the race detector can confirm filterConfig access is properly synchronized.
+// Run under -race: writers reload via Update while readers hit every accessor.
 func TestConcurrentAccess(t *testing.T) {
-	content := []byte(exampleFilterContent)
-	require.NoError(t, Update(content))
-
-	const goroutines = 16
-
-	var wg sync.WaitGroup
-
-	wg.Add(goroutines * 2)
-
-	for range goroutines {
-		// Writers continuously reload the config.
-		go func() {
-			defer wg.Done()
-
-			for range 100 {
-				_ = Update(content)
-			}
-		}()
-
-		// Readers continuously hit every accessor.
-		go func() {
-			defer wg.Done()
-
-			for range 100 {
-				_, _ = GetRoutes(metric.Redfish, "Panduit")
-				_, _ = GetRules(metric.Redfish, "Panduit")
-				_, _ = GetRulesByRoute(metric.Redfish, "Panduit", metricsRoute)
-			}
-		}()
+	tests := []struct {
+		name          string
+		filterContent string
+		goroutines    int
+		iterations    int
+	}{
+		{name: "single writer and reader", filterContent: exampleFilterContent, goroutines: 1, iterations: 100},
+		{name: "many writers and readers", filterContent: exampleFilterContent, goroutines: 16, iterations: 100},
 	}
 
-	wg.Wait()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := []byte(tt.filterContent)
+			require.NoError(t, Update(content))
+
+			var wg sync.WaitGroup
+
+			wg.Add(tt.goroutines * 2)
+
+			for range tt.goroutines {
+				go func() {
+					defer wg.Done()
+
+					for range tt.iterations {
+						_ = Update(content)
+					}
+				}()
+
+				go func() {
+					defer wg.Done()
+
+					for range tt.iterations {
+						_, _ = GetMetaRoute(metric.Redfish, "Panduit")
+						_, _ = GetRoutes(metric.Redfish, "Panduit")
+						_, _ = GetRules(metric.Redfish, "Panduit")
+						_, _ = GetRulesByRoute(metric.Redfish, "Panduit", metricsRoute)
+						_ = IsEmpty()
+					}
+				}()
+			}
+
+			wg.Wait()
+		})
+	}
 }

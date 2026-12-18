@@ -5,6 +5,7 @@ package redfish
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 	"time"
 
@@ -38,11 +39,8 @@ func TestRuleApply(t *testing.T) {
 		"NullValue": null
 	}`
 
-	// fixedTime is a deterministic timestamp used to exercise the timestamp
-	// input: Apply must pass it straight through to the resulting metric.
 	fixedTime := time.Date(2024, time.January, 2, 3, 4, 5, 0, time.UTC)
 
-	// meta is a metadata document whose labels Apply must merge into the metric.
 	meta, err := metric.NewMeta(
 		[]byte(`{
 			"EquipmentType": "RackPDU",
@@ -54,16 +52,6 @@ func TestRuleApply(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// metaLabels holds the labels meta contributes, for building expectations.
-	metaLabels := map[string]string{
-		"deviceIP":     "10.0.0.1",
-		"protocol":     "redfish",
-		"eqType":       "RackPDU",
-		"deviceName":   "pdu-1",
-		"manufacturer": "PANDUIT",
-	}
-
-	// input groups the arguments passed to Rule.Apply for a single test case.
 	type input struct {
 		raw       string
 		route     string
@@ -197,10 +185,16 @@ func TestRuleApply(t *testing.T) {
 			},
 			input: input{raw: rawDoc, meta: meta},
 			want: metric.ReadMetric{
-				Key:    "power_watts",
-				Value:  42.5,
-				Type:   metric.Gauge,
-				Labels: metaLabels,
+				Key:   "power_watts",
+				Value: 42.5,
+				Type:  metric.Gauge,
+				Labels: map[string]string{
+					"deviceIP":     "10.0.0.1",
+					"protocol":     "redfish",
+					"eqType":       "RackPDU",
+					"deviceName":   "pdu-1",
+					"manufacturer": "PANDUIT",
+				},
 			},
 		},
 		{
@@ -357,34 +351,30 @@ func TestRuleApply(t *testing.T) {
 			gotMetric := got.Read()
 
 			if tt.input.timestamp != nil {
-				// An explicit timestamp must be passed through unchanged.
 				assert.Equal(t, *tt.input.timestamp, gotMetric.Timestamp)
 			} else {
-				// Apply stamps time.Now() when no timestamp is provided; assert it
-				// falls within the test window rather than matching an exact value.
 				assert.False(t, gotMetric.Timestamp.Before(start))
 				assert.False(t, gotMetric.Timestamp.After(time.Now().In(time.UTC)))
 			}
 
-			// Compare the remaining fields independently of the timestamp,
-			// which is asserted above.
-			want := tt.want
-			want.Timestamp = time.Time{}
-			// Apply injects the route as a label; mirror that in the expectation.
-			if want.Labels == nil {
-				want.Labels = map[string]string{}
-			}
-
-			want.Labels[LabelRoute] = tt.input.route
 			gotMetric.Timestamp = time.Time{}
-			assert.Equal(t, want, gotMetric)
+			assert.Equal(t, withRouteLabel(&tt.want, tt.input.route), gotMetric)
 		})
 	}
 }
 
-// TestStringify covers every node type stringify handles. The [json.Number] case
-// is not reachable through Apply (encoding/json decodes numbers into float64),
-// so it is exercised here directly.
+// withRouteLabel copies want so parallel subtests never mutate the shared table.
+func withRouteLabel(want *metric.ReadMetric, route string) metric.ReadMetric {
+	res := *want
+	res.Labels = make(map[string]string, len(want.Labels)+1)
+	maps.Copy(res.Labels, want.Labels)
+	res.Labels[LabelRoute] = route
+	res.Timestamp = time.Time{}
+
+	return res
+}
+
+// [json.Number] is unreachable via Apply, so it is tested directly.
 func TestStringify(t *testing.T) {
 	t.Parallel()
 
@@ -412,9 +402,7 @@ func TestStringify(t *testing.T) {
 	}
 }
 
-// TestToFloat64 covers every node type toFloat64 handles. The [json.Number] case
-// is not reachable through Apply (encoding/json decodes numbers into float64),
-// so it is exercised here directly.
+// [json.Number] is unreachable via Apply, so it is tested directly.
 func TestToFloat64(t *testing.T) {
 	t.Parallel()
 
