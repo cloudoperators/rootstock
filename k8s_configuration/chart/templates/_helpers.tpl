@@ -117,25 +117,27 @@ the Helm release namespace (.Release.Namespace).
 {{- end }}
 
 {{/*
-Render the filters.yaml content from .Values.filters (protocol -> manufacturer
--> metadata route + rules per route).
+Render the filters_redfish.yaml content from .Values.redfish.filters
+(manufacturer -> metadata route + rules per route), wrapped under the
+"filters" -> "redfish" keys expected by the redfish filters package.
 */}}
-{{- define "rootstock.filters" -}}
+{{- define "rootstock.redfish-filters" -}}
 filters:
-{{- with .Values.filters }}
-{{- toYaml . | nindent 2 }}
+  redfish:
+{{- with (.Values.redfish | default dict).filters }}
+{{- toYaml . | nindent 4 }}
 {{- else }} {}
 {{- end }}
 {{- end }}
 
 {{/*
-Render the snmp_filters.yaml content from .Values.filtersSnmp (protocol ->
-manufacturer -> metadata route + rules per route).
+Render the filters_snmp.yaml content from .Values.snmp.filters. The SNMP
+translation layer is a flat document with top-level "remove" and "rename" keys
+(see internal/filters/snmp), so it is rendered as-is without a wrapper.
 */}}
 {{- define "rootstock.snmp-filters" -}}
-filters:
-{{- with .Values.filtersSnmp }}
-{{- toYaml . | nindent 2 }}
-{{- else }} {}
+{{- with (.Values.snmp | default dict).filters }}
+{{- toYaml . }}
+{{- else }}{}
 {{- end }}
 {{- end }}

@@ -37,22 +37,25 @@ spec:
       required: false
       default: IfNotPresent
     - name: rootstock.redfish.existingSecret
-      description: Kubernetes image pull policy for rootstock.
+      displayName: Redfish credentials Secret
+      description: >-
+        Name of a pre-created Secret holding the per-PDU Redfish credentials
+        (key redfish_pdus.yaml). When empty, the chart renders one from
+        redfish.access.
       type: string
       required: false
-      default: IfNotPresent
-    - name: filters
-      displayName: Metric filters
+    - name: redfish.filters
+      displayName: Redfish metric filters
       description: >-
-        Metric filter definition (routes and rules per protocol and
-        manufacturer), rendered as filters.yaml. Empty by default.
+        Redfish metric filter definition (metadata route and rules per
+        manufacturer), rendered as filters_redfish.yaml. Empty by default.
       type: map
       required: false
-    - name: snmp_filters
-      displayName: snmp metric filters
+    - name: snmp.filters
+      displayName: SNMP metric filters
       description: >-
-        Metric filter definition (for metric keys and labesl to remove or rename), 
-        rendered as snmp_filters.yaml. Empty by default.
+        SNMP translation layer (metric keys and labels to remove or rename),
+        rendered as filters_snmp.yaml. Empty by default.
       type: map
       required: false
     - name: serviceMonitor.enabled
@@ -61,11 +64,31 @@ spec:
       type: bool
       required: false
       default: false
-    - name: snmpExporter.enabled
-      displayName: Enable SNMP Exporter sidecar
+    - name: rootstock.snmp.enabled
+      displayName: Enable SNMP Exporter deployment
       description: >-
-        Deploy SNMP exporter as a sidecar container for monitoring network
-        devices via SNMP. Exposes port 9116 with /snmp endpoint.
+        Deploy SNMP exporter as a separate deployment for monitoring network
+        devices via SNMP. Exposes port 9116 with /snmp endpoint via its own Service.
       type: bool
       required: false
-      default: false
+      default: true
+    - name: rootstock.snmp.existingSecret
+      displayName: SNMP Exporter auth Secret
+      description: >-
+        Name of a pre-created Secret holding the SNMP exporter 'auths' section
+        (key auths.yaml). When empty, the chart renders one from snmp.auths.
+      type: string
+      required: false
+    - name: snmp.auths
+      displayName: SNMP Exporter auths
+      description: >-
+        SNMP exporter 'auths' map (credentials). Rendered by the chart into the
+        <release>-snmp-auth Secret when rootstock.snmp.existingSecret is empty.
+      type: map
+      required: false
+    - name: snmp.exporter.replicaCount
+      displayName: SNMP Exporter replica count
+      description: Number of replicas for the SNMP exporter deployment.
+      type: int
+      required: false
+      default: 1

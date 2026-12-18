@@ -11,5 +11,5 @@ metadata:
   labels:
     {{- include "rootstock.labels" . | nindent 4 }}
 data:
-  snmp_filters.yaml: |
+  filters_snmp.yaml: |
     {{- include "rootstock.snmp-filters" . | nindent 4 }}
