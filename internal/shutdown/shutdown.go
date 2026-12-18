@@ -16,7 +16,7 @@ var (
 	cliCTX       context.Context
 	shutdownLock sync.Mutex
 
-	gracePeriod time.Duration = 1 * time.Second
+	gracePeriod = 1 * time.Second
 
 	// package-specific functions that should be called for graceful shutdown and
 	// log.Sync functions for additional loggers.

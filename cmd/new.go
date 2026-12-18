@@ -143,7 +143,9 @@ func version() *cobra.Command {
 		Long:  `The version command returns service version and additional platform information`,
 		Run: func(cmd *cobra.Command, _ []string) {
 			viper.Set(logLevel.Key(), log.ErrorLvl.String())
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\n", v.ReadAll())
+
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", v.ReadAll())
+
 			shutdown.StopNowWith(0)
 		},
 	}
