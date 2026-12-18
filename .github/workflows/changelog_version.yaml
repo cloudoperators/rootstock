@@ -25,15 +25,29 @@ on:
       base_sha:
         type: string
         required: true
+      # Newline-separated list of repository-relative paths that the generator
+      # steps update in the base checkout and that are then copied onto, and
+      # committed to, the PR branch. These are the ONLY files this workflow is
+      # ever allowed to commit (enforced by a guard in the commit step). Every
+      # path must be relative, must not contain `..` components, and must not
+      # live under `.github/`. Blank lines and lines starting with `#` are
+      # ignored.
+      files:
+        type: string
+        required: false
+        default: |
+          CHANGELOG.md
+          VERSION.yaml
+          k8s_configuration/chart/Chart.yaml
     secrets:
       # Only the push token is needed. We intentionally do NOT use
       # `secrets: inherit` from the caller: this job operates on an untrusted
       # fork checkout, so high-value secrets (e.g. the GitHub App private key)
       # must never be in scope here. The default GITHUB_TOKEN is sufficient:
-      # this workflow is constructed to ONLY ever commit and push CHANGELOG.md
-      # and VERSION.yaml (enforced by a guard in the commit step) and never
-      # touches files under .github/workflows/**, so the token's inability to
-      # push workflow changes is never exercised.
+      # this workflow is constructed to ONLY ever commit and push the files
+      # listed in `inputs.files` (enforced by a guard in the commit step) and
+      # never touches files under .github/** (rejected by path validation), so
+      # the token's inability to push workflow changes is never exercised.
       token:
         required: true
 
@@ -72,7 +86,7 @@ jobs:
           path: base
 
       # 2b) PR BRANCH — the UNTRUSTED head_ref checkout. This is the ref we
-      # ultimately commit/push the two generated files onto. We never execute
+      # ultimately commit/push the generated files (inputs.files) onto. We never execute
       # any script, Makefile target, or tool config that lives in this checkout.
       - name: Checkout head_ref (PR branch to commit to, untrusted)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
@@ -164,56 +178,106 @@ jobs:
                  --prose-wrap always \
                  --write "${BASE_DIR}/CHANGELOG.md" )
 
-      # 5) Commit the generated CHANGELOG.md and VERSION.yaml to the PR branch.
-      # We copy ONLY those two files from the base checkout into the untrusted
+      # 5) Commit the generated files (inputs.files) to the PR branch. We copy
+      # ONLY the listed files from the base checkout into the untrusted
       # PR-branch checkout and commit them there. This guarantees the pushed
-      # delta is exactly the two files on top of the PR-branch tip — no base
-      # tree, no merge commit, nothing under .github/workflows/** — so the
-      # default GITHUB_TOKEN (which cannot push workflow-file changes) suffices.
-      - name: Commit CHANGELOG.md and VERSION.yaml to the PR branch
+      # delta is exactly the listed files on top of the PR-branch tip — no base
+      # tree, no merge commit, nothing under .github/** — so the default
+      # GITHUB_TOKEN (which cannot push workflow-file changes) suffices.
+      - name: Commit generated files to the PR branch
         working-directory: branch
         env:
           BASE_DIR: ${{ github.workspace }}/base
           GITHUB_HEAD_REF_LOCAL: ${{ inputs.head_ref }}
+          # Passed via env (never interpolated into the script) so the list
+          # cannot inject shell code.
+          FILES: ${{ inputs.files }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Overlay ONLY the two generated files from the base checkout onto the
-          # PR branch working tree.
-          cp "${BASE_DIR}/CHANGELOG.md" CHANGELOG.md
-          cp "${BASE_DIR}/VERSION.yaml" VERSION.yaml
+          # Parse and validate the allow-list. Each entry must be a plain
+          # repository-relative path: not absolute, no `.`/`..` components, and
+          # nothing under .github/ (the default GITHUB_TOKEN cannot push
+          # workflow changes, and this job must never touch them anyway).
+          files=()
+          while IFS= read -r line || [ -n "$line" ]; do
+            # Trim surrounding whitespace; skip blanks and comments.
+            path="${line#"${line%%[![:space:]]*}"}"
+            path="${path%"${path##*[![:space:]]}"}"
+            [ -z "$path" ] && continue
+            [ "${path:0:1}" = "#" ] && continue
 
-          # Stage ONLY the two files this workflow is ever allowed to change.
-          git add CHANGELOG.md VERSION.yaml
+            case "/${path}/" in
+              //*|*/../*|*/./*|*//*)
+                echo "error: invalid path in inputs.files: '${path}'" >&2
+                exit 1 ;;
+              /.github/*)
+                echo "error: refusing to manage files under .github/: '${path}'" >&2
+                exit 1 ;;
+            esac
+            files+=("$path")
+          done <<< "$FILES"
 
-          # Hard guard: abort if anything other than CHANGELOG.md / VERSION.yaml
-          # is staged. This workflow must NEVER add or update any other file
-          # (in particular nothing under .github/workflows/**, which the default
-          # GITHUB_TOKEN cannot push). `git add` with explicit paths already
-          # limits what is staged, but we verify the staged set defensively so a
-          # future change (or an unexpected working-tree state) can never sneak
-          # extra files into the pushed commit.
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "error: inputs.files is empty; nothing to commit" >&2
+            exit 1
+          fi
+
+          # Overlay ONLY the listed files from the base checkout onto the PR
+          # branch working tree.
+          for path in "${files[@]}"; do
+            src="${BASE_DIR}/${path}"
+            if [ -L "$src" ] || [ ! -f "$src" ]; then
+              echo "error: '${path}' is not a regular file in the base checkout" >&2
+              exit 1
+            fi
+
+            # The PR branch is untrusted: refuse to write through a symlink at
+            # the destination or any of its parent directories, which could
+            # otherwise redirect the copy outside the intended path.
+            check="$path"
+            while :; do
+              if [ -L "$check" ]; then
+                echo "error: '${check}' is a symlink on the PR branch; refusing to write '${path}'" >&2
+                exit 1
+              fi
+              [ "$check" = "${check%/*}" ] && break
+              check="${check%/*}"
+            done
+
+            mkdir -p -- "$(dirname -- "$path")"
+            cp -- "$src" "$path"
+          done
+
+          # Stage ONLY the files this workflow is allowed to change.
+          git add -- "${files[@]}"
+
+          # Hard guard: abort if anything outside the allow-list is staged.
+          # `git add` with explicit paths already limits what is staged, but we
+          # verify the staged set defensively so a future change (or an
+          # unexpected working-tree state) can never sneak extra files into the
+          # pushed commit.
           staged=$(git diff --cached --name-only)
-          allowed=$'CHANGELOG.md\nVERSION.yaml'
           unexpected=$(comm -23 \
             <(printf '%s\n' "$staged" | sed '/^$/d' | sort -u) \
-            <(printf '%s\n' "$allowed" | sort -u))
+            <(printf '%s\n' "${files[@]}" | sort -u))
           if [ -n "$unexpected" ]; then
             echo "error: refusing to commit unexpected files:" >&2
-            printf '  %s\n' $unexpected >&2
-            echo "only CHANGELOG.md and VERSION.yaml may be committed by this workflow" >&2
+            printf '  %s\n' "$unexpected" >&2
+            echo "only the files listed in inputs.files may be committed by this workflow" >&2
             exit 1
           fi
 
           # Nothing staged means nothing changed — that is fine, just skip.
           git diff --cached --quiet && exit 0
 
-          git commit --signoff -m "chore: update CHANGELOG.md and VERSION.yaml [skip ci]"
+          changed=$(git diff --cached --name-only | paste -sd ',' - | sed 's/,/, /g')
+          git commit --signoff -m "chore: update ${changed} [skip ci]"
 
           # Push exactly this one commit onto the remote PR branch. The local
-          # branch differs from the remote only by this single changelog/version
+          # branch differs from the remote only by this single generated-files
           # commit (we never merged anything in), so pushing the ref explicitly
           # carries exactly that delta.
           git push origin "HEAD:${GITHUB_HEAD_REF_LOCAL}"

@@ -14,10 +14,14 @@ import (
 
 	redfishfilters "github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/manager"
+	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/internal/redfish"
 	"github.com/cloudoperators/rootstock/performance/internal/pdumock"
+	"github.com/cloudoperators/rootstock/pkg/log"
 	"github.com/stretchr/testify/assert"
 )
+
+const scrapeTimeout = 30 * time.Second
 
 func BenchmarkRedfishPipeline(b *testing.B) {
 	// mockPDUs is the number of distinct simulated PDU servers a single rootstock instance has to scrape.
@@ -58,8 +62,6 @@ func BenchmarkRedfishPipeline(b *testing.B) {
 // scrapeAll is the measured unit of work: it spreads b.N scrapes over the mock PDUs using scrapeWorkers
 // concurrent workers (times GOMAXPROCS).
 func scrapeAll(b *testing.B, pdus *mockPDUServers, scrapeWorkers int) {
-	const scrapeTimeout = 30 * time.Second
-
 	ctx := b.Context()
 	b.SetParallelism(scrapeWorkers)
 	b.ReportAllocs()
@@ -79,10 +81,10 @@ func scrapeAll(b *testing.B, pdus *mockPDUServers, scrapeWorkers int) {
 		}
 
 		for pb.Next() { // while there is another iteration to be done
-			job.IP = pdus.pool.NextTarget()
+			job.IP = pdus.nextHost()
 
 			scrapeCtx, cancel := context.WithTimeout(ctx, scrapeTimeout)
-			_, err := pdus.scrape(scrapeCtx, &job)
+			_, err := pdus.scraper.Scrape(scrapeCtx, &job)
 			cancel()
 			if err != nil {
 				b.Errorf("Redfish scrape failed: %v", err)
@@ -95,8 +97,8 @@ func scrapeAll(b *testing.B, pdus *mockPDUServers, scrapeWorkers int) {
 
 // mockPDUServers is a pool of simulated PDUs together with a scraper that can reach them.
 type mockPDUServers struct {
-	pool   *pdumock.Pool
-	scrape func(context.Context, *manager.ScrapeJob) (int, error)
+	pool    *pdumock.Pool
+	scraper redfish.Scraper
 }
 
 // newMockPDUServers starts count in-memory PDU servers.
@@ -105,11 +107,24 @@ func newMockPDUServers(b *testing.B, count int) *mockPDUServers {
 	b.Helper()
 
 	pool := pdumock.NewPool(b, count, RedfishServer())
+	// Errors only: the scraper logs every scrape at info level.
+	logger := log.New(log.WithLevel("error"))
 
 	return &mockPDUServers{
-		pool:   pool,
-		scrape: redfish.NewScraper(redfish.WithHTTPClient(pool.Client())),
+		pool: pool,
+		scraper: redfish.New(
+			logger,
+			scrapeTimeout,
+			redfish.WithHTTPClient(pool.Client()),
+			// Shared by all workers of the scenario, but not by other scenarios.
+			redfish.WithCache(metric.NewCache()),
+		),
 	}
+}
+
+// nextHost returns the next PDU as a bare host, since the scraper adds the https:// scheme itself.
+func (m *mockPDUServers) nextHost() string {
+	return strings.TrimPrefix(m.pool.NextTarget(), "http://")
 }
 
 // Redfish resource routes and the fixtures that back them.

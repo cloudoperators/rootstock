@@ -90,13 +90,15 @@ Each scrape creates a fresh Redfish client and collector. The collector calls
 main.go                              entrypoint; sets build-time version vars
 cmd/                                 Cobra CLI wiring
   new.go                             root command, viper config, logger setup
-  run.go                             `run` subcommand; watches redfish_pdus.yaml + filters.yaml; owns server lifecycle
+  run.go                             `run` subcommand; watches redfish_pdus.yaml + filters_{redfish,snmp}.yaml; owns server lifecycle
   mountfile.go                       live-reloading file watcher (fsnotify) used for credentials and filters
   utils.go                           CLI parameter helper (flag/env/config binding via viper)
 internal/
   communication/rest/server.go       chi HTTP server; /probe, /metrics, /healthz, /ready
   collectors/prometheus/collector.go prometheus.Collector implementation; calls redfish.Client
   collectors/cache/                  generic thread-safe in-memory cache (used for future caching)
+  filters/redfish/                   Redfish routes + metric rules per protocol/manufacturer (filters_redfish.yaml)
+  filters/snmp/                      SNMP translation layer: metric/label removals and renames (filters_snmp.yaml)
   redfish/client.go                  raw Redfish HTTP client (session auth, TLS, JSON decode)
   redfish/collector.go               (stub) planned wiring of client → metrics
   redfish/definition.go              (stub) planned metric name/label declarations
@@ -117,11 +119,19 @@ Config is read from `.rootstock.yaml` (viper) **and** a separate
 with the new credentials map — no restart of the binary is needed. Config
 precedence (lowest to highest): defaults → config file → env vars → CLI flags.
 
-`filters.yaml` in the same config folder holds the metric filter definition
-(routes and rules per protocol and manufacturer, see `internal/filters`). It is
-watched the same way and reloaded via `filters.Update` on change. A missing file
-only logs a warning; an invalid file at startup is fatal. The Helm chart renders
-it from the `filters` value into the `<release>-filters` ConfigMap.
+Two filter files in the same config folder are watched the same way and reloaded
+on change. A missing file only logs a warning; an invalid file at startup is
+fatal.
+
+- `filters_redfish.yaml` — Redfish metric filter definition (routes and rules
+  per protocol and manufacturer under a top-level `filters` key, see
+  `internal/filters/redfish`), reloaded via `redfish.Update`. The Helm chart
+  renders it from the `redfish.filters` value (keyed by manufacturer) into the
+  `<release>-redfish-filters` ConfigMap.
+- `filters_snmp.yaml` — SNMP translation layer (top-level `remove` and `rename`
+  keys, no wrapper, see `internal/filters/snmp`), reloaded via `snmp.Update`.
+  The Helm chart renders it from the `snmp.filters` value into the
+  `<release>-snmp-filters` ConfigMap.
 
 ### Credentials format (`redfish_pdus.yaml`)
 
@@ -169,6 +179,19 @@ Integration tests require the DMTF Redfish mockup server and are tagged
 `//go:build integration`. `make test-integration` handles starting/stopping the
 container via `hack/mockup-start.sh`. The PDU mockup data lives in
 `testdata/pdu-mockup/`.
+
+## Comments and documentation
+
+Applies to all languages and all docs (Go, shell, YAML, Makefile, Markdown, Helm
+templates, etc.).
+
+- **Prefer names over comments.** Use descriptive function and variable names
+  instead of comments where possible. Extract a well-named helper rather than
+  commenting a block.
+- **Comments are short.** One line where possible. State _why_, not _what_.
+  Never restate the code. No word sprawl.
+- **Docs are short.** Lead with the essential fact or command. Use lists and
+  code blocks over prose. Cut filler, repetition, and hedging. No word sprawl.
 
 ## Go test conventions
 

@@ -48,7 +48,7 @@ func NewPool(tb testing.TB, count int, handler http.Handler) *Pool {
 	return p
 }
 
-// Targets returns the base URL of every server in the pool, suitable for a scrape job address.
+// Targets returns the base URL of every server in the pool; the host part identifies the server.
 // The returned slice must not be modified.
 func (p *Pool) Targets() []string {
 	return p.targets

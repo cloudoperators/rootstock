@@ -49,8 +49,12 @@ writing the resulting metrics into the cache.
 
 1 unit of work is:
 
-- 1 request for the PDU metadata, and
-- 1 request per rule of the route
+- 1 request for the PDU metadata
+- 1 request for the metrics route; the scraper caches it per scrape, so all
+  rules of the route reuse that response
+
+Requests use HTTPS over the in-memory network, so a PDU's first scrape includes
+a TLS handshake.
 
 ## Data flow
 
@@ -63,26 +67,26 @@ sequenceDiagram
     autonumber
     participant W as Scrape worker (benchmark goroutine)
     participant P as pdumock.Pool
-    participant S as Scraper (redfish.NewScraper)
+    participant S as Scraper (redfish.New)
     participant R as Pool client (routes by hostname)
     participant M as Mock PDU server (in memory)
-    participant C as metric.CACHE
+    participant C as Metric cache
 
     W->>P: NextTarget()
-    P-->>W: address of the next PDU, for example http://pdu-0042.test
-    W->>S: scrape(ctx with 30s timeout, job for that address)
-    S->>S: look up routes and rules in the filters
+    P-->>W: host of the next PDU, for example pdu-0042.test
+    W->>S: Scrape(ctx with 30s timeout, job for that host)
+
+    S->>R: GET the metadata route
+    R->>M: deliver to the server registered for the hostname
+    M-->>S: JSON from the fixture file
+    S->>S: decode the metadata, it labels every metric of this PDU
 
     loop for each route
-        S->>R: GET the metadata route
-        R->>M: deliver to the server registered for the hostname
+        S->>R: GET the route, once per scrape
+        R->>M: deliver to the same server
         M-->>S: JSON from the fixture file
-        S->>S: decode the metadata, it labels every metric of this PDU
 
         loop for each rule of the route
-            S->>R: GET the route
-            R->>M: deliver to the same server
-            M-->>S: JSON from the fixture file
             S->>S: rule.Apply builds a metric from the JSON and the metadata
             S->>C: Upsert(metric)
         end
@@ -101,7 +105,8 @@ Things worth knowing about this flow:
   back to real networking, and no OS port is ever bound.
 - **Every PDU has its own cache entries.** The device address is a label of each
   metric and therefore part of its cache key. Scraping 5000 PDUs fills the cache
-  with 5000 × 5 metrics. The cache is not cleared between scenarios.
+  with 5000 × 5 metrics. Each scenario gets its own empty cache, shared by all
+  workers of that scenario; the `scrapeWorkers` runs within a scenario reuse it.
 
 ## Concurrency
 
@@ -114,10 +119,10 @@ one in-memory server per PDU.
 flowchart TD
     workers@{ shape: procs, label: "Scrape workers<br/>scrapeWorkers<br/>× GOMAXPROCS<br/>own ScrapeJob" }
     counter["Pool counter<br/>atomic<br/>round-robin"]
-    scraper["Scraper<br/>stateless, shared"]
+    scraper["Scraper<br/>shared, own response<br/>cache per scrape"]
     filters["Filter rules<br/>global, read-only"]
     client["Pool client<br/>read-only hostname map"]
-    cache["metric.CACHE<br/>one RWMutex"]
+    cache["Metric cache<br/>one RWMutex"]
     servers@{ shape: procs, label: "In-memory<br/>PDU servers<br/>own connections" }
 
     workers -->|"1. NextTarget"| counter
@@ -133,16 +138,15 @@ The numbers on the arrows are the order of operations of one scrape:
 1. A worker asks the pool for the next PDU address.
 2. The worker calls the scraper with a job for that address.
 3. The scraper looks up the routes and rules of the PDU in the filters.
-4. For each route, the scraper sends the metadata request first, then one
-   request for the route per rule.
+4. The scraper fetches the metadata, then each route once. All rules of a route
+   reuse that response.
 5. The pool client delivers every request to the in-memory server that belongs
    to the hostname and passes its response back.
-6. After the response of each rule, the scraper builds the metric and upserts it
-   into the cache.
+6. For each rule, the scraper builds the metric and upserts it into the cache.
 
-Steps 1 to 3 happen once per iteration. Steps 4 and 5 repeat for the metadata
-and again for every rule, and step 6 repeats for every rule. The sequence
-diagram in [Data flow](#data-flow) shows exactly how these loops are nested.
+Steps 1 to 3 happen once per iteration. Steps 4 and 5 run once for the metadata
+and once per route, and step 6 repeats for every rule. The sequence diagram in
+[Data flow](#data-flow) shows how these loops are nested.
 
 ### Worker count
 
@@ -205,10 +209,10 @@ names look like `mockPDUs=5000/scrapeWorkers=10`, with a `-N` suffix when
   inverse of throughput. With many workers in flight, one scrape takes roughly
   `ns/op × workers`.
 - **Short runs include connection setup.** The first scrape of every PDU opens a
-  new in-memory connection and creates its cache entries. A run that makes only
-  about as many scrapes as there are PDUs mostly measures this cold start. Use
-  an iteration count well above `mockPDUs`, for example `PERFTEST_TIME=50000x`,
-  to see the steady state.
+  connection and does a TLS handshake: about 1.7 ms, 140 KB and 800 allocations.
+  A run with few scrapes per PDU mostly measures this cold start. Use at least
+  100 × `mockPDUs` iterations, for example `PERFTEST_TIME=500000x` for 5000
+  PDUs.
 - **Compare like with like.** Results change with `GOMAXPROCS`, so compare runs
   that use the same `PERFTEST_CPU`. Use `PERFTEST_COUNT` of 5 or more before
   trusting differences of a few percent.
@@ -222,6 +226,7 @@ names look like `mockPDUs=5000/scrapeWorkers=10`, with a `-N` suffix when
   answer in tens to hundreds of milliseconds, which is when concurrency hides
   waiting time. The tests show the processing cost, not the end-to-end time of a
   real fleet.
-- **No TLS and no authentication.** Requests use plain HTTP without login.
+- **In-memory TLS, no authentication.** The TLS handshake is part of the cost,
+  but the mock server ignores the Basic Auth header.
 - **One fixture.** Every PDU returns the same JSON, so the response size and
   rule results are identical for all of them.
