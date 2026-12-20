@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	redfishfilters "github.com/cloudoperators/rootstock/internal/filters/redfish"
 	"github.com/cloudoperators/rootstock/internal/manager"
@@ -43,7 +43,7 @@ func BenchmarkRedfishPipeline(b *testing.B) {
 
 	// initialize global scrape rules
 	err := redfishfilters.Update([]byte(rule))
-	assert.NoError(b, err, "Rule initialization error.")
+	require.NoError(b, err, "Rule initialization error.")
 
 	for _, scenario := range scenarios {
 		b.Run(fmt.Sprintf("mockPDUs=%d", scenario.mockPDUs), func(b *testing.B) {
