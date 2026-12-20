@@ -57,8 +57,7 @@ jobs:
         env:
           GOLANGCI_LINT_VERSION: v2.15.0
         run: |
-          # The golangci/golangci-lint-action is not a verified Marketplace
-          # creator, so install the binary directly via the official script.
+          # golangci-lint-action is not a verified Marketplace creator.
           curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
             | sh -s -- -b "$(go env GOPATH)/bin" "$GOLANGCI_LINT_VERSION"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
@@ -126,8 +125,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # This is used to complete the identity challenge
-      # with sigstore/fulcio when running outside of PRs.
+      # sigstore/fulcio identity challenge outside of PRs.
       id-token: write
       security-events: write
     secrets: inherit

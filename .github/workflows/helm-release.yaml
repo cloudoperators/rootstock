@@ -16,7 +16,6 @@ on:
         type: string
         default: ""
 
-
 permissions:
   contents: write
   packages: write
@@ -62,8 +61,7 @@ jobs:
           files_ignore:
             ${{ env.CHART_FOLDER }}/Chart.yaml
 
-      # Bypass the gate for manual runs. Th registry version guard in `make helm-release`
-      # decide whether to publish.
+      # Manual runs skip the gate; `make helm-release` guards against republishing.
       - name: Package and push Helm chart
         if: github.event_name == 'workflow_dispatch' || steps.changed-files.outputs.all_changed_files != ''
         env:

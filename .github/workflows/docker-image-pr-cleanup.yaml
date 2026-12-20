@@ -11,8 +11,7 @@ jobs:
     permissions:
       packages: write
     steps:
-      # dataaxiom/ghcr-cleanup-action is not a verified Marketplace creator, so
-      # the cleanup is driven directly via the GitHub REST API (gh) instead.
+      # dataaxiom/ghcr-cleanup-action is not a verified Marketplace creator.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
       - name: Delete PR image

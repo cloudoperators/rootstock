@@ -1,7 +1,17 @@
 # Logging
 
-This logging package provides general logging capabilities using `slog` with a
-`zap` backend.
+Structured logging via `slog` with a `zap` backend.
 
-Further resources can be found
-[here](https://betterstack.com/community/guides/logging/logging-in-go/#getting-started-with-slog)
+```go
+log.SetDefaultLogger(log.WithLevel("debug"), log.WithFormat("text"))
+log.Info("started", "port", 8080)
+
+logger := log.Default().New(log.WithName("scraper")).With("pdu", id)
+logger.InfoContext(log.AppendCtx(ctx, slog.String("request", reqID)), "scraped")
+```
+
+- Depend on `log.MinInterface` (or `log.FullInterface` for `With`/`New`).
+- Entries below error level go to stdout, errors to stderr.
+- Each entry carries a `caller` group (`file`, `func`); disable with
+  `log.WithoutCaller()`, adjust for wrappers with `log.WithCallerOffset(n)`.
+- Tests: `log.NewMockLogger()` records output for assertions.
