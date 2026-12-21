@@ -18,6 +18,7 @@ a Kubernetes workload and integrates with the
 # Build
 make build              # compile static binary to bin/rootstock
 make docker-build       # build container image (auto-detects arch)
+make ghcr-cleanup ARGS="--delete-tag pr-120 --dry-run"  # delete GHCR image versions (hack/ghcr_cleanup.sh)
 
 # Test
 make test               # alias for test-unit (unit tests with race detection and coverage)

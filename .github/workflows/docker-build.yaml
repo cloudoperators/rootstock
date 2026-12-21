@@ -12,6 +12,11 @@ on:
         required: false
         type: string
         default: "false"
+      push:
+        description: 'set to false to build the image without pushing it'
+        required: false
+        type: string
+        default: "true"
       platforms:
         description: 'Target platform that the image will be built for'
         required: false
@@ -30,6 +35,11 @@ on:
         required: false
         type: string
         default: "false"
+      push:
+        description: 'set to false to build the image without pushing it'
+        required: false
+        type: string
+        default: "true"
       platforms:
         description: 'Target platform that the image will be built for'
         required: false
@@ -66,7 +76,7 @@ jobs:
             exit 1
           fi
       - name: Install cosign
-        if: github.event_name != 'pull_request'
+        if: inputs.release == 'true' && inputs.push == 'true'
         uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3 (v4)
 
       - name: Set up QEMU
@@ -107,7 +117,7 @@ jobs:
         with:
           context: .
           file: Dockerfile
-          push: true
+          push: ${{ inputs.push == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Avoids untagged images from multi-platform builds.
@@ -120,7 +130,7 @@ jobs:
 
       # Rekor log is only written for public repos; pass --force to cosign to override.
       - name: Sign the published Docker image
-        if: ${{ github.event_name != 'pull_request' }}
+        if: inputs.release == 'true' && inputs.push == 'true'
         env:
           # Intermediate env vars prevent script injection.
           TAGS: ${{ steps.meta.outputs.tags }}
@@ -128,7 +138,8 @@ jobs:
         run: echo "${TAGS}" | xargs -I {} cosign sign --yes {}@${DIGEST}
 
   vulnerability-scan:
-    if: inputs.release == 'true' || github.event_name == 'pull_request'
+    # Scans pull from the registry, so the image must be pushed.
+    if: inputs.push == 'true' && (inputs.release == 'true' || github.event_name == 'pull_request')
     permissions:
       contents: read
       packages: read
