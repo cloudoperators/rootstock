@@ -13,7 +13,6 @@ import (
 )
 
 func TestInit(t *testing.T) {
-	selectedCase := ""
 	tests := []struct {
 		name         string
 		semVer       string
@@ -28,16 +27,16 @@ func TestInit(t *testing.T) {
 		wantPatch    int
 	}{
 		{
-			name:         "happy path with tag",
+			name:         "clean tagged tree reads as tag",
 			semVer:       "1.2.3-suf",
 			buildDate:    "1970-01-01T00:00:00Z",
 			gitCommit:    "abc123",
 			gitTag:       "v1.2.3",
 			gitTreeState: "clean",
+			wantRead:     "v1.2.3",
 			wantMajor:    1,
 			wantMinor:    2,
 			wantPatch:    3,
-			wantRead:     "v1.2.3",
 		},
 		{
 			name:         "dirty tree with commit",
@@ -45,12 +44,28 @@ func TestInit(t *testing.T) {
 			gitCommit:    "123456789",
 			gitTreeState: "dirty",
 			wantRead:     "v1.2.3+1234567.dirty",
+			wantMajor:    1,
+			wantMinor:    2,
+			wantPatch:    3,
+		},
+		{
+			name:         "clean tree with commit and no tag",
+			semVer:       "4.5.6",
+			gitCommit:    "abcdef0123",
+			gitTreeState: "clean",
+			wantRead:     "v4.5.6+abcdef0",
+			wantMajor:    4,
+			wantMinor:    5,
+			wantPatch:    6,
 		},
 		{
 			name:         "dirty tree without commit",
 			semVer:       "1.2.3",
 			gitTreeState: "dirty",
 			wantRead:     "v1.2.3+unknown",
+			wantMajor:    1,
+			wantMinor:    2,
+			wantPatch:    3,
 		},
 		{
 			name:    "not a semantic version",
@@ -75,10 +90,6 @@ func TestInit(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if selectedCase != "" && tt.name != selectedCase {
-			continue
-		}
-
 		t.Run(tt.name, func(t *testing.T) {
 			err := Init(tt.semVer, tt.buildDate, tt.gitCommit, tt.gitTag, tt.gitTreeState)
 			if tt.wantErr != "" {
@@ -89,37 +100,52 @@ func TestInit(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantRead, Read())
+			assert.Equal(t, tt.wantRead, read())
 
-			if tt.wantMajor+tt.wantMinor+tt.wantPatch > 0 {
-				gotMajor, gotMinor, gotPatch := SemanticVersion()
-				assert.Equal(t, tt.wantMajor, gotMajor)
-				assert.Equal(t, tt.wantMinor, gotMinor)
-				assert.Equal(t, tt.wantPatch, gotPatch)
-			}
+			gotMajor, gotMinor, gotPatch := semanticVersion()
+			assert.Equal(t, tt.wantMajor, gotMajor)
+			assert.Equal(t, tt.wantMinor, gotMinor)
+			assert.Equal(t, tt.wantPatch, gotPatch)
 		})
 	}
 }
 
 func TestReadAll(t *testing.T) {
-	major, minor, patch := 1, 2, 3
-	suffix := "-suf"
-	semVer := fmt.Sprintf("%d.%d.%d%v", major, minor, patch, suffix)
-	buildDate := "1970-01-01T00:00:00Z"
-	gitCommit := "abc123"
-	gitTag := "v1.2.3"
-	gitTreeState := "clean"
+	platform := fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH)
+	buildMeta := fmt.Sprintf("goVersion:%s compiler:%s platform:%s", runtime.Version(), runtime.Compiler, platform)
 
-	err := Init(semVer, buildDate, gitCommit, gitTag, gitTreeState)
-	require.NoError(t, err)
+	tests := []struct {
+		name         string
+		semVer       string
+		buildDate    string
+		gitCommit    string
+		gitTag       string
+		gitTreeState string
+		wantReadAll  string
+	}{
+		{
+			name:         "all fields set",
+			semVer:       "1.2.3-suf",
+			buildDate:    "1970-01-01T00:00:00Z",
+			gitCommit:    "abc123",
+			gitTag:       "v1.2.3",
+			gitTreeState: "clean",
+			wantReadAll: "{version:1.2.3-suf major:1 minor:2 patch:3 suffix:-suf " +
+				"buildDate:1970-01-01T00:00:00Z gitCommit:abc123 gitTag:v1.2.3 gitTreeState:clean " +
+				buildMeta + "}",
+		},
+		{
+			name:   "only version set",
+			semVer: "0.0.0",
+			wantReadAll: "{version:0.0.0 major:0 minor:0 patch:0 suffix: " +
+				"buildDate: gitCommit: gitTag: gitTreeState: " + buildMeta + "}",
+		},
+	}
 
-	want := fmt.Sprintf("{"+
-		"version:%s major:%d minor:%d patch:%d suffix:%s buildDate:%s gitCommit:%s "+
-		"gitTag:%s gitTreeState:%s goVersion:%s compiler:%s platform:%s}",
-		semVer, major, minor, patch, suffix, buildDate, gitCommit,
-		gitTag, gitTreeState,
-		runtime.Version(), runtime.Compiler,
-		fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
-	)
-	assert.Equal(t, want, ReadAll())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, Init(tt.semVer, tt.buildDate, tt.gitCommit, tt.gitTag, tt.gitTreeState))
+			assert.Equal(t, tt.wantReadAll, ReadAll())
+		})
+	}
 }
