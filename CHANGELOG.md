@@ -150,6 +150,24 @@ and this project adheres to
     [#205](https://github.com/cloudoperators/rootstock/pull/205)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - log: Correct caller reporting and trim exported api
+    [#207](https://github.com/cloudoperators/rootstock/pull/207)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - greenhouse: Add extra manifest to rootstock chart
+    [#197](https://github.com/cloudoperators/rootstock/pull/197)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+- 21-12-2026
+  - actions: Docker cleanup misses transient sha tags
+    [#195](https://github.com/cloudoperators/rootstock/pull/195)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - claude: Keep order of functions while refactoring
+    [#222](https://github.com/cloudoperators/rootstock/pull/222)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### ⚙️ Miscellaneous
 
@@ -240,9 +258,34 @@ and this project adheres to
     [#202](https://github.com/cloudoperators/rootstock/pull/202)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - actions: Condense workflow comments and scripts
+    [#215](https://github.com/cloudoperators/rootstock/pull/215)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 - 21-12-2026
-  - shutdown: Simplify and add tests
-    [#212](https://github.com/cloudoperators/rootstock/pull/212)
+  - tooling: Move greenhouse test yamls to hack folder
+    [#201](https://github.com/cloudoperators/rootstock/pull/201)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - renovate: Add greenhouse version
+    [#196](https://github.com/cloudoperators/rootstock/pull/196)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - version: Unexport internal helpers and keep version on failed init
+    [#208](https://github.com/cloudoperators/rootstock/pull/208)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - ai: Add task splitting and go package conventions to claude.md
+    [#206](https://github.com/cloudoperators/rootstock/pull/206)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - snmp: Simplify translation layer
+    [#211](https://github.com/cloudoperators/rootstock/pull/211)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - filters: Simplify redfish filter rules
+    [#210](https://github.com/cloudoperators/rootstock/pull/210)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 

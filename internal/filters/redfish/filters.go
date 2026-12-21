@@ -18,20 +18,14 @@ var (
 	filterConfig filterFile[Rules]
 )
 
+// Origin labels injected into every rule by Update.
 const (
-	// Label names injected into every rule by Update to identify the rule's
-	// origin within the filter definition.
 	LabelProtocol     = "protocol"
 	LabelManufacturer = "manufacturer"
 	LabelRoute        = "route"
 )
 
-// Update parses the given filter definition content and updates the
-// package-local filter representation. It injects the origin labels (protocol,
-// manufacturer, route) into every rule and validates that the combination of
-// (key, labels) is unique within each route before publishing. It must be
-// called at least once before any of the Get* accessors are used, and may be
-// called again at runtime to reload the filters.
+// Update parses, validates and publishes a filter definition. Call it before any Get*; safe to call again to reload.
 func Update(filterContent []byte) error {
 	var raw filterFile[rulesRaw]
 
@@ -53,6 +47,7 @@ func Update(filterContent []byte) error {
 	return nil
 }
 
+// IsEmpty reports whether no rule is defined for any protocol or manufacturer.
 func IsEmpty() bool {
 	lock.RLock()
 	defer lock.RUnlock()
@@ -70,6 +65,7 @@ func IsEmpty() bool {
 	return true
 }
 
+// GetMetaRoute returns the route serving the device metadata document.
 func GetMetaRoute(protocol metric.Protocol, manufacturer string) (string, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
@@ -79,10 +75,7 @@ func GetMetaRoute(protocol metric.Protocol, manufacturer string) (string, error)
 	return m.Metadata, nil
 }
 
-// GetRules returns the rules for the given protocol and manufacturer, keyed by
-// route URI and then by rule id.
-//
-
+// GetRules returns a copy of the rules keyed by route, then by rule ID.
 func GetRules(protocol metric.Protocol, manufacturer string) (Rules, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
@@ -97,6 +90,7 @@ func GetRules(protocol metric.Protocol, manufacturer string) (Rules, error) {
 	return res, nil
 }
 
+// GetRulesByRoute returns the rules of a single route keyed by rule ID.
 func GetRulesByRoute(protocol metric.Protocol, manufacturer, route string) (map[metric.ID]Rule, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
@@ -111,8 +105,7 @@ func GetRulesByRoute(protocol metric.Protocol, manufacturer, route string) (map[
 	return rules, nil
 }
 
-// GetRoutes returns the route URIs defined for the given protocol and
-// manufacturer.
+// GetRoutes returns the routes defined for the protocol and manufacturer.
 func GetRoutes(protocol metric.Protocol, manufacturer string) ([]string, error) {
 	m, err := lookup(protocol, manufacturer)
 	if err != nil {
@@ -127,32 +120,25 @@ func GetRoutes(protocol metric.Protocol, manufacturer string) ([]string, error) 
 	return routes, nil
 }
 
-// filterFile is the in-memory representation of the metrics filter config. Its
-// rules are keyed by an id derived from each rule's (key, labels) combination.
 type filterFile[r rulesRaw | Rules] struct {
 	Filters filters[r] `yaml:"filters"`
 }
 
-// filters are sorted by protocol (snmp or redfish) and manufacturer
-type filters[r rulesRaw | Rules] map[metric.Protocol]map[string]manufactorerFilters[r]
+// filters are keyed by protocol, then by manufacturer.
+type filters[r rulesRaw | Rules] map[metric.Protocol]map[string]manufacturerFilters[r]
 
-type manufactorerFilters[r rulesRaw | Rules] struct {
+type manufacturerFilters[r rulesRaw | Rules] struct {
 	Metadata string `yaml:"metadata"`
 	Rules    r      `yaml:"rules"`
 }
 
-// rulesRaw are sorted by redfish route and
-// the list of rules (where the metricID can be derived from the rule key and labels)
+// rulesRaw is the YAML form: rules listed per route.
 type rulesRaw map[string][]Rule
 
-// Rules are sorted by redfish route and the unique metricID
+// Rules are keyed by route, then by rule ID.
 type Rules map[string]map[metric.ID]Rule
 
-// buildFilterFile converts the raw, label-injected filter definition into the
-// metricID representation. It returns an error when the definition references an
-// unknown protocol, when a rule is invalid (see [Rule.validate]), or when two
-// rules within the same route share the same id (i.e. the same (key, labels)
-// combination).
+// buildFilterFile rejects unknown protocols, invalid rules and duplicate rule IDs within a route.
 func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
 	res := filterFile[Rules]{Filters: make(filters[Rules], len(raw.Filters))}
 
@@ -161,7 +147,7 @@ func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
 			return filterFile[Rules]{}, fmt.Errorf("unknown protocol %q", protocol)
 		}
 
-		resManuf := make(map[string]manufactorerFilters[Rules], len(manufacturers))
+		resManuf := make(map[string]manufacturerFilters[Rules], len(manufacturers))
 
 		for manufacturer, mf := range manufacturers {
 			outRules := make(Rules, len(mf.Rules))
@@ -191,7 +177,7 @@ func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
 				outRules[route] = routeRules
 			}
 
-			resManuf[manufacturer] = manufactorerFilters[Rules]{Metadata: mf.Metadata, Rules: outRules}
+			resManuf[manufacturer] = manufacturerFilters[Rules]{Metadata: mf.Metadata, Rules: outRules}
 		}
 
 		res.Filters[protocol] = resManuf
@@ -200,10 +186,8 @@ func buildFilterFile(raw filterFile[rulesRaw]) (filterFile[Rules], error) {
 	return res, nil
 }
 
-// injectOriginLabels adds the protocol, manufacturer and route labels to every
-// rule so that metrics produced from different origins remain distinguishable.
-// Each rule receives its own fresh label map so that labels shared via YAML
-// anchors/aliases are never mutated across rules.
+// injectOriginLabels keeps metrics from different origins distinguishable. Each rule gets
+// a fresh label map because YAML aliases share maps across rules.
 func injectOriginLabels(file filterFile[rulesRaw]) {
 	for protocol, manufacturers := range file.Filters {
 		for manufacturer, mf := range manufacturers {
@@ -223,20 +207,18 @@ func injectOriginLabels(file filterFile[rulesRaw]) {
 	}
 }
 
-// lookup resolves the manufacturer definition for the given protocol and
-// manufacturer, returning a descriptive error when either is unknown.
-func lookup(protocol metric.Protocol, manufacturer string) (manufactorerFilters[Rules], error) {
+func lookup(protocol metric.Protocol, manufacturer string) (manufacturerFilters[Rules], error) {
 	lock.RLock()
 	defer lock.RUnlock()
 
 	manufacturers, ok := filterConfig.Filters[protocol]
 	if !ok {
-		return manufactorerFilters[Rules]{}, fmt.Errorf("unknown protocol %q", protocol)
+		return manufacturerFilters[Rules]{}, fmt.Errorf("unknown protocol %q", protocol)
 	}
 
 	m, ok := manufacturers[manufacturer]
 	if !ok {
-		return manufactorerFilters[Rules]{},
+		return manufacturerFilters[Rules]{},
 			fmt.Errorf("unknown manufacturer %q for protocol %q", manufacturer, protocol)
 	}
 

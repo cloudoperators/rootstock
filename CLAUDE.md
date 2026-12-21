@@ -18,6 +18,7 @@ a Kubernetes workload and integrates with the
 # Build
 make build              # compile static binary to bin/rootstock
 make docker-build       # build container image (auto-detects arch)
+make ghcr-cleanup ARGS="--delete-tag pr-120 --dry-run"  # delete GHCR image versions (hack/ghcr_cleanup.sh)
 
 # Test
 make test               # alias for test-unit (unit tests with race detection and coverage)
@@ -192,6 +193,29 @@ templates, etc.).
   Never restate the code. No word sprawl.
 - **Docs are short.** Lead with the essential fact or command. Use lists and
   code blocks over prose. Cut filler, repetition, and hedging. No word sprawl.
+
+## Task splitting
+
+- **Cross-package and repository-wide tasks** are coordinated by a manager
+  agent. It owns communication and keeps package-level implementations
+  consistent with each other.
+- **Package-level tasks** are handled by individual agents, one per package.
+- **Individual script tasks** are handled by individual agents, one per script.
+
+## Go package conventions
+
+- **Minimize the exported API.** Export as few types, functions, and variables
+  as possible.
+- **Prefer interfaces.** Expose functionality through exported interfaces backed
+  by unexported implementations, not by exporting concrete types or functions
+  directly.
+
+## Refactoring
+
+- **Preserve declaration order.** When refactoring a file, keep functions,
+  methods, and type declarations in their existing order. Do not reorder them,
+  even to group related code or match another file's layout. Reorder only when
+  the user explicitly asks for it.
 
 ## Go test conventions
 

@@ -92,3 +92,7 @@ spec:
       type: int
       required: false
       default: 1
+    - name: extraManifests
+      description: Extra Kubernetes manifests to include in the Helm release. Useful for ConfigMaps that satisfy cluster admission policies.
+      required: false
+      type: list
