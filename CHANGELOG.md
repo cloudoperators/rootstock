@@ -284,6 +284,10 @@ and this project adheres to
     [#211](https://github.com/cloudoperators/rootstock/pull/211)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+  - filters: Simplify redfish filter rules
+    [#210](https://github.com/cloudoperators/rootstock/pull/210)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 0.2.0
 
