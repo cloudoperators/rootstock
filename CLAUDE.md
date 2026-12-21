@@ -194,6 +194,13 @@ templates, etc.).
 - **Docs are short.** Lead with the essential fact or command. Use lists and
   code blocks over prose. Cut filler, repetition, and hedging. No word sprawl.
 
+## Refactoring
+
+- **Preserve declaration order.** When refactoring a file, keep functions,
+  methods, and type declarations in their existing order. Do not reorder them,
+  even to group related code or match another file's layout. Reorder only when
+  the user explicitly asks for it.
+
 ## Go test conventions
 
 Tests must use `github.com/stretchr/testify/assert` (and `require` where
