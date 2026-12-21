@@ -209,6 +209,12 @@ templates, etc.).
 - **Prefer interfaces.** Expose functionality through exported interfaces backed
   by unexported implementations, not by exporting concrete types or functions
   directly.
+## Refactoring
+
+- **Preserve declaration order.** When refactoring a file, keep functions,
+  methods, and type declarations in their existing order. Do not reorder them,
+  even to group related code or match another file's layout. Reorder only when
+  the user explicitly asks for it.
 
 ## Go test conventions
 

@@ -164,6 +164,10 @@ and this project adheres to
     [#195](https://github.com/cloudoperators/rootstock/pull/195)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+  - claude: Keep order of functions while refactoring
+    [#222](https://github.com/cloudoperators/rootstock/pull/222)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### ⚙️ Miscellaneous
 
@@ -266,6 +270,10 @@ and this project adheres to
     by [@blackhat-jan](https://github.com/blackhat-jan)
   - renovate: Add greenhouse version
     [#196](https://github.com/cloudoperators/rootstock/pull/196)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - version: Unexport internal helpers and keep version on failed init
+    [#208](https://github.com/cloudoperators/rootstock/pull/208)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
