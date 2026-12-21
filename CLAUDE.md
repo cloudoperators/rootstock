@@ -194,6 +194,22 @@ templates, etc.).
 - **Docs are short.** Lead with the essential fact or command. Use lists and
   code blocks over prose. Cut filler, repetition, and hedging. No word sprawl.
 
+## Task splitting
+
+- **Cross-package and repository-wide tasks** are coordinated by a manager
+  agent. It owns communication and keeps package-level implementations
+  consistent with each other.
+- **Package-level tasks** are handled by individual agents, one per package.
+- **Individual script tasks** are handled by individual agents, one per script.
+
+## Go package conventions
+
+- **Minimize the exported API.** Export as few types, functions, and variables
+  as possible.
+- **Prefer interfaces.** Expose functionality through exported interfaces backed
+  by unexported implementations, not by exporting concrete types or functions
+  directly.
+
 ## Refactoring
 
 - **Preserve declaration order.** When refactoring a file, keep functions,
