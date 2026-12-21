@@ -288,6 +288,10 @@ and this project adheres to
     [#210](https://github.com/cloudoperators/rootstock/pull/210)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+  - shutdown: Simplify and add tests
+    [#212](https://github.com/cloudoperators/rootstock/pull/212)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 0.2.0
 
