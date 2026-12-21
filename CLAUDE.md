@@ -209,6 +209,7 @@ templates, etc.).
 - **Prefer interfaces.** Expose functionality through exported interfaces backed
   by unexported implementations, not by exporting concrete types or functions
   directly.
+
 ## Refactoring
 
 - **Preserve declaration order.** When refactoring a file, keep functions,
