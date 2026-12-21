@@ -145,7 +145,7 @@ and this project adheres to
     [#200](https://github.com/cloudoperators/rootstock/pull/200)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
-- 01-01-1970
+- 17-12-2026
   - changelog: Timestamp for commits from prs is not set yet
     [#205](https://github.com/cloudoperators/rootstock/pull/205)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
@@ -238,6 +238,11 @@ and this project adheres to
 - 17-12-2026
   - tooling: Ensure script conventions for various update scripts
     [#202](https://github.com/cloudoperators/rootstock/pull/202)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 21-12-2026
+  - ai: Add task splitting and go package conventions to claude.md
+    [#206](https://github.com/cloudoperators/rootstock/pull/206)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
