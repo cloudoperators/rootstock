@@ -1,105 +1,78 @@
-# Redfish Client Implementation
+# Redfish client implementation
 
-## Table of Contents
+## Table of contents
 
 - [Overview](#overview)
-- [Implementation Approach](#implementation-approach)
-  - [Decision: Raw Redfish Implementation](#decision-raw-redfish-implementation)
-- [Client Structure](#client-structure)
-  - [Client Constructor](#client-constructor)
-- [Authentication Flow](#authentication-flow)
-  - [Session-Based Authentication](#session-based-authentication)
+- [Implementation approach](#implementation-approach)
+  - [Decision: raw Redfish implementation](#decision-raw-redfish-implementation)
+- [Client structure](#client-structure)
+  - [Client constructor](#client-constructor)
+- [Authentication flow](#authentication-flow)
+  - [Session-based authentication](#session-based-authentication)
 
 ---
 
 ## Overview
 
-This document describes the Redfish client implementation for Rootstock, which
-is used to communicate with PDU (Power Distribution Unit) devices to collect
-energy and sustainability metrics.
+`internal/redfish/client.go` talks to PDUs over the Redfish API to collect
+energy and power metrics.
 
-## Implementation Approach
+## Implementation approach
 
-There are two possible ways to implement the Redfish client:
+Options considered:
 
-1. **Use Go library (gofish)**: Leverage the existing `gofish` library, with raw
-   Redfish API calls for endpoints not implemented in the library
-2. **Implement raw Redfish only**: Direct HTTP/HTTPS calls to Redfish API
-   endpoints
+1. **gofish library**, plus raw calls for endpoints it lacks
+2. **Raw Redfish only**: direct HTTP(S) calls to the Redfish API
 
-### Decision: Raw Redfish Implementation
+### Decision: raw Redfish implementation
 
-We decided to implement **raw Redfish** for the following reasons:
-
-- Uncertainty about gofish compatibility with Panduit PDUs (our initial target
-  device)
+- Unclear gofish compatibility with Panduit PDUs (initial target device)
 - Full control over API calls and response handling
 - Simpler dependency management
-- Flexibility to handle vendor-specific Redfish implementations
-- Easier to extend for multiple PDU vendors
+- Flexibility for vendor-specific Redfish implementations
+- Easier to extend to more PDU vendors
 
-## Client Structure
+## Client structure
 
-The Redfish client is implemented using an interface-based design with a
-concrete implementation called `ClientImpl`. The implementation maintains the
-following fields:
+The exported `Client` interface is backed by `ClientImpl`:
 
-**ClientImpl Structure:**
+| Field        | Purpose                                                  |
+| ------------ | -------------------------------------------------------- |
+| `baseURL`    | Parsed PDU base URL, e.g. `https://pdu01.example.com`    |
+| `httpClient` | HTTP client with timeout and TLS config                  |
+| `username`   | Login username                                           |
+| `password`   | Login password                                           |
+| `authToken`  | Session token (`X-Auth-Token`), set by `Login`           |
+| `sessionURL` | Session path from the `Location` header, used by `Close` |
+| `logger`     | Structured logger (`log.MinInterface`)                   |
+| `timeout`    | HTTP request timeout                                     |
 
-- **baseURL**: A parsed URL object containing the base address of the PDU
-  Redfish API (for example, https://pdu01.example.com)
-- **httpClient**: An HTTP client configured with timeout settings and TLS
-  security options
-- **username**: The authentication username for connecting to the PDU
-- **password**: The authentication password for connecting to the PDU
-- **authToken**: The session authentication token (X-Auth-Token) received after
-  successful login, used for subsequent API requests
-- **sessionURL**: The session URL path needed to properly logout and clean up
-  the session
-- **logger**: A structured logger (MinInterface) for debugging and audit trail
-  purposes
-- **timeout**: A configurable timeout duration for HTTP requests
+### Client constructor
 
-### Client Constructor
+```go
+NewClient(baseURL *url.URL, logger log.MinInterface, username, password string, timeout time.Duration) Client
+```
 
-The `NewClient` function creates and initializes a new Redfish client instance.
-It takes five parameters: a parsed base URL, a logger interface, username,
-password, and timeout duration.
+- `nil` logger falls back to `log.Default()`.
+- HTTP client uses `timeout` and skips TLS verification
+  (`InsecureSkipVerify: true`), since PDUs ship self-signed certificates.
+- `authToken` and `sessionURL` stay empty until `Login`.
 
-**Initialization steps:**
+## Authentication flow
 
-1. **Logger Validation**: If no logger is provided (nil), a default logger is
-   assigned to ensure logging is always available.
-2. **Client Creation**: A new ClientImpl instance is created with:
-   - The provided parsed base URL
-   - The provided or default logger
-   - The username and password credentials
-   - The specified timeout duration
-   - An HTTP client configured with:
-     - The specified timeout for all requests
-     - TLS (Transport Layer Security) configuration with certificate
-       verification enabled by default (InsecureSkipVerify is set to false)
-   - Empty authToken and sessionURL (these are populated after successful login)
+### Session-based authentication
 
-The function returns the initialized client ready for use.
-
-## Authentication Flow
-
-### Session-Based Authentication
-
-The Redfish client uses session-based authentication for better security and
-performance:
+`get` sends `X-Auth-Token` only when a session exists. The `/probe` collector
+calls the `Get*` methods directly, without `Login`/`Close`.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Redfish Client Lifecycle                      │
+│                    Redfish Client Lifecycle                     │
 └─────────────────────────────────────────────────────────────────┘
 
-1. NewClient(baseURL, username, password)
+1. NewClient(baseURL, logger, username, password, timeout)
      │
-     │  • Parse and validate base URL
      │  • Initialize HTTP client with timeout and TLS config
-     │
      │
      ▼
 2. Login()
@@ -116,28 +89,26 @@ performance:
      └── Store sessionURL for logout
      │
      ▼
-3. Get(endpoint)
+3. get(path)
      │
-     ├── GET {baseURL}{endpoint}
+     ├── GET {baseURL}{path}
      │   Headers:
-     │   • X-Auth-Token: <session-token>
-     │   • Content-Type: application/json
+     │   • X-Auth-Token: <session-token>   (if logged in)
      │
-     └── Return parsed JSON response
-     │
-     ▼
-4. (Repeated API Calls)
-     │
-     ├── GetPowerEquipment()
-     ├── GetRackPDUs()
-     ├── GetPDUMetrics(pduID)
-     │
-     └── All use X-Auth-Token
+     └── Decode JSON response (non-200 is an error)
      │
      ▼
-5. Logout() / Close()
+4. API calls (all via get)
+     │
+     ├── GetPowerEquipment()          /redfish/v1/PowerEquipment
+     ├── GetRackPDUs()                /redfish/v1/PowerEquipment/RackPDUs
+     ├── GetPERackPDU(pduID)          /redfish/v1/PowerEquipment/RackPDUs/{id}
+     └── GetPERackPDUMetrics(pduID)   /redfish/v1/PowerEquipment/RackPDUs/{id}/Metrics
+     │
+     ▼
+5. Close()
      │
      └── DELETE {sessionURL}
          • Clean up session on PDU
-         • Invalidate token
+         • Clear token and sessionURL
 ```

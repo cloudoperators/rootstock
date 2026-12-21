@@ -1,7 +1,6 @@
 # Build and release setup
 
-This document describes the general build, validation, and release setup of the
-project.
+Build, validation, and release setup of the project.
 
 ## Table of contents
 
@@ -23,9 +22,7 @@ project.
 
 ## Flow of changes in the repository
 
-To add a change to the rootstock repository, create a PR against the default
-branch (`main`) of the repository. The change will then undergo the following
-steps
+Open a PR against `main`. Target flow:
 
 1. pr-validation
    - [convention checks](#convention-checks)
@@ -41,52 +38,62 @@ steps
    - [file generation](#file-generation)
    - [merge to release branch](#release-to-greenhouse)
 
-These steps are automated via GitHub actions leveraging the
-[common actions](https://github.com/cloudoperators/common/tree/main/.github/workflows)
-from the GitHub organization where sensible.
+Automated with GitHub Actions, reusing the
+[common workflows](https://github.com/cloudoperators/common/tree/main/.github/workflows)
+where sensible.
+
+Current state:
+
+- `ci.yaml` (PR): conventions, unit tests + coverage report, contract tests and
+  file generation (both placeholders), Docker build (`pr-<n>` image).
+- `automerge.yaml`: once CI, CodeQL and REUSE pass and the PR is approved,
+  updates `CHANGELOG.md` + `VERSION.yaml` and squash-merges.
+- `main-and-release.yaml` (push to `main`): releases if the `VERSION.yaml` tag
+  is new — Docker image, unit tests, Helm chart, GitHub release.
 
 ## Pipeline steps
 
-For change validation, we employ the following reusable steps.
-
 ### Owner review
 
-All pull-requests must be reviewed by at least 1 codeowner.
+Every PR needs approval from at least 1 codeowner (`.github/CODEOWNERS`).
 
 ### Convention checks
 
-This project enforces formatting conventions for the most relevant file types.
-The following linters and configuration files are used:
+Linters (all via `make lint`):
 
-- `markdown`: [prettier](https://prettier.io/) -
-  [.prettierrc.yaml](https://prettier.io/docs/options)
+- `markdown`: [prettier](https://prettier.io/) with `--prose-wrap always`
+  (`make lint-md`)
 - `shell`: [shellcheck](https://github.com/koalaman/shellcheck) -
-  [.shellcheckrc](https://github.com/koalaman/shellcheck/wiki/Ignore)
+  `.shellcheckrc` (`make lint-shell`)
 - `golang`: [golangci-lint](https://github.com/golangci/golangci-lint) -
-  [.golangci.yaml](https://golangci-lint.run/docs/configuration/file/) ([TODO]
-  use a cache e.g. like
+  `.golangci.yaml` (`make lint-go`) ([TODO] use a cache e.g. like
   [example](https://github.tools.sap/AI/user-content/blob/main/.github/workflows/cache-build-component.yaml))
+- `helm`: `helm lint` on `k8s_configuration/chart` (`make lint-helm`)
 
-Additional conventions are:
+Further PR checks: PR title lint (`lint-pr.yaml`), REUSE/SPDX headers
+(`reuse.yaml`). All commits need a DCO sign-off.
 
-- file names: concatenated filenames use underscores, e.g.
+Conventions:
+
+- file names: concatenated names use underscores, e.g.
   `my_concatenated_file_name.*`
-- we follow the markdown style from
+- markdown style follows
   [markdownlint](https://github.com/DavidAnson/markdownlint)
 - markdown headlines start with a capital letter
-- [TODO] define a single entrypoint for local repository interactions (e.g. a
-  top-level `Makefile`).
+- single entrypoint for local repository interactions: the top-level `Makefile`
+  (`make help`)
 
 ### Recurring scans
 
-- The
-  [CodeQL workflow](https://github.com/cloudoperators/common/blob/main/.github/workflows/shared-codeql.yaml)
-  from the `cloudoperators/common` repository implements vulnerability scanning
-  for this repository.
+- [CodeQL](https://github.com/cloudoperators/common/blob/main/.github/workflows/shared-codeql.yaml)
+  from `cloudoperators/common` scans for vulnerabilities (`codeql.yaml`: PRs,
+  push to `main`, weekly).
 - ([TODO] more required?)
 
 ### Build
 
+- `make build` (binary), `make docker-build` (image); CI uses
+  `docker-build.yaml`.
 - [TODO] check if we use
   https://github.com/cloudoperators/common/blob/main/.github/workflows/shared-go-build.yaml
 - [TODO] use a cache e.g. like
@@ -94,78 +101,67 @@ Additional conventions are:
 
 ### Tests
 
-For all tests, we use the standard go tooling. Unit tests come without a build
-tag and all other test types have the name as respective build tag test can be
-done by running
+Standard Go tooling. Unit tests have no build tag; other test types use their
+name as build tag.
 
 ```shell
-# unit tests
-go test ./... -parallel=10 -timeout=10m
-
-# integration tests
-go test ./... -parallel=10 -timeout=10m -tags=integration
+make test               # unit tests (race detection, coverage)
+make test-integration   # starts Redfish mockup, runs -tags=integration, stops mockup
+make test-contract      # placeholder
+make test-performance   # placeholder
 ```
 
 #### Unit tests
 
-- [TODO] check
-  [user-content](https://github.tools.sap/AI/user-content/.github/workflows/cache-build-component.yaml)
+- CI: `cloudoperators/common` `shared-go-test.yaml`
 - [TODO] use a cache e.g. like
   [example](https://github.tools.sap/AI/user-content/blob/main/.github/workflows/cache-build-component.yaml)
 
 #### Contract tests
 
-Contract tests validate only the communication interface with external services,
-instead of validating the fully integrated system with all external services
-present, see e.g. [pact.io](https://docs.pact.io/) for a holistic presentation
-of the topic.
+Validate only the interfaces to external services, not the fully integrated
+system (see [pact.io](https://docs.pact.io/)).
 
-In our pipelines we rely on contract tests ([TODO] do we? or do we prefer
-explicit mocks?), to fix both
+[TODO] contract tests or explicit mocks? Either way, pin both:
 
-- the APIs that we expose
-- as well as our expectation for upstream APIs.
+- the APIs we expose
+- our expectations of upstream APIs
 
 #### Integration tests
 
-Integration tests require the full system of dependent down-, and upstream
-services to be present. This system can then be validated with end-to-end tests
-that span the entire application flow. Since such tests are costly (in setup,
-debugging, tear-down, brittleness), we restrict the number of these tests as
-much as possible.
+- Require all dependent up- and downstream services; validate end-to-end flows.
+- Costly (setup, debugging, tear-down, brittleness), so keep them few.
+- Current state: Redfish mockup in `testdata/pdu-mockup/`, run locally via
+  `make test-integration`; not yet run in CI.
 
 #### Performance tests
 
-Performance tests are similar to unit or integration tests, but with a slightly
-different scope. While the former validate general behaviour of the system,
-performance tests explicitly investigate the performance boundaries the system
-can handle. As such, these tests have typically longer runtimes and generate
-more data throughput. We can use performance tests to ensure the
-service-level-objectives (SLOs). Relevant data/metrics could be:
-
-- queue length
-  - each monitored server is requeued periodically for scraping consumption data
-  - depending on the number of monitored servers, does the queue length
-    increase?
-  - can be done as a unit test
-- concurrent API requests
-  - how many concurrent requests can the rootstock endpoints handle without
-    degradation?
-
-In general, performance test results should be used to configure alerts and
-load-shedding limits.
+- Probe the performance limits of the system; longer runtimes, higher
+  throughput.
+- Validate [SLOs](../design/SLOs.md); results drive alerts and load-shedding
+  limits.
+- Candidate metrics:
+  - queue length
+    - each monitored server is requeued periodically for scraping
+    - does queue length grow with the number of monitored servers?
+    - can be a unit test
+  - concurrent API requests
+    - how many concurrent requests can the rootstock endpoints handle without
+      degradation?
 
 ### File generation
 
-If required, file generation will handle updating all generated files and
-version fields.
+Updates all generated files and version fields, if required (`make generate`,
+currently a placeholder; changelog/version via `make generate-changelog` and
+`make generate-version`).
 
 ([TODO] use a cache e.g. like
 [example](https://github.tools.sap/AI/user-content/blob/main/.github/workflows/cache-build-component.yaml))
 
 ### Release to greenhouse
 
-[TODO] how do we tie into greenhouse releases?
-
-- does greenhouse connect to the `main` branch directly or to a dedicated
-  release branch?
+- Current state: releases publish the Helm chart to the OCI registry
+  (`helm-release.yaml`, `make helm-release`); the Greenhouse plugin is defined
+  in `k8s_configuration/plugindefinition.yaml`.
+- [TODO] how do we tie into greenhouse releases? Does greenhouse track `main`
+  directly or a dedicated release branch?
