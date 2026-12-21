@@ -269,3 +269,5 @@ affinity: {}
 # Declared here so chart rendering does not fail when it is absent.
 global:
   greenhouse: {}
+
+extraManifests: []

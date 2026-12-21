@@ -150,6 +150,20 @@ and this project adheres to
     [#205](https://github.com/cloudoperators/rootstock/pull/205)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - log: Correct caller reporting and trim exported api
+    [#207](https://github.com/cloudoperators/rootstock/pull/207)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - greenhouse: Add extra manifest to rootstock chart
+    [#197](https://github.com/cloudoperators/rootstock/pull/197)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+- 21-12-2026
+  - actions: Docker cleanup misses transient sha tags
+    [#195](https://github.com/cloudoperators/rootstock/pull/195)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ### ⚙️ Miscellaneous
 
@@ -240,9 +254,18 @@ and this project adheres to
     [#202](https://github.com/cloudoperators/rootstock/pull/202)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - actions: Condense workflow comments and scripts
+    [#215](https://github.com/cloudoperators/rootstock/pull/215)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 - 21-12-2026
-  - ai: Add task splitting and go package conventions to claude.md
-    [#206](https://github.com/cloudoperators/rootstock/pull/206)
+  - tooling: Move greenhouse test yamls to hack folder
+    [#201](https://github.com/cloudoperators/rootstock/pull/201)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - renovate: Add greenhouse version
+    [#196](https://github.com/cloudoperators/rootstock/pull/196)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 

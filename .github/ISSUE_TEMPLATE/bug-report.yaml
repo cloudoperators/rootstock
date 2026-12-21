@@ -1,5 +1,5 @@
 name: "🐛 Bug Report"
-description: Create a new ticket for a bug experienced in Greenhouse.
+description: Report a bug.
 title: "🐛 [BUG] - <title>"
 labels: [
   "bug",
@@ -8,14 +8,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting an issue you experienced with the Greenhouse platform.
-
-        Please complete the below form to ensure we have the necessary details to assist you.
+        Thanks for reporting a bug. Please fill in the form below.
   - type: dropdown
     id: priority
     attributes:
       label: Priority
-      description: Let us know how this issue is affecting you
+      description: How is this affecting you?
       options:
         - (Low) Something is a little off
         - (Medium) I'm annoyed but I'll live
@@ -24,15 +22,15 @@ body:
     id: description
     attributes:
       label: "Description"
-      description: Please enter an explicit description of your issue
-      placeholder: Short and explicit description of your incident...
+      description: What happened, and what did you expect?
+      placeholder: Short description of the bug...
     validations:
       required: true
   - type: textarea
     id: reprod
     attributes:
       label: "Reproduction steps"
-      description: Please enter an explicit description of your issue
+      description: Steps to reproduce the bug.
       value: |
         1. Go to '...'
         2. Click on '....'
@@ -46,8 +44,8 @@ body:
     attributes:
       label: "Manifests"
       description: If applicable, add manifests to help reproduce your problem.
-      value: | 
-        ```yaml 
+      value: |
+        ```yaml
           apiVersion: greenhouse.sap/v1alpha1
           kind: ...
         ```
