@@ -159,6 +159,11 @@ and this project adheres to
     [#197](https://github.com/cloudoperators/rootstock/pull/197)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+- 21-12-2026
+  - actions: Docker cleanup misses transient sha tags
+    [#195](https://github.com/cloudoperators/rootstock/pull/195)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ### ⚙️ Miscellaneous
 
