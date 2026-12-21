@@ -20,9 +20,6 @@ import (
 func TestInitFileConfig(t *testing.T) {
 	t.Parallel()
 
-	selectedTest := ""
-	// "calls updateFunc with updated content on file change"
-
 	tests := []struct {
 		name               string
 		fileContentAtStart string
@@ -42,7 +39,7 @@ func TestInitFileConfig(t *testing.T) {
 			name:               "propagates updateFunc error",
 			fileContentAtStart: "some content",
 			updateErr:          errors.New("update failed"),
-			wantErr:            "failed to update clients on config file change",
+			wantErr:            "failed to apply config file change",
 		},
 		{
 			name:               "calls updateFunc with updated content on file change",
@@ -52,10 +49,6 @@ func TestInitFileConfig(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if selectedTest != "" && tt.name != selectedTest {
-			continue
-		}
-
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -88,7 +81,7 @@ func TestInitFileConfig(t *testing.T) {
 			defer lock.Unlock()
 
 			assert.Equal(t, expectedContents, actualContents,
-				"expected file content and acutal content do not match",
+				"expected file content and actual content do not match",
 			)
 		})
 	}

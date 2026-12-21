@@ -44,40 +44,35 @@ const (
 `
 )
 
-// TestWatchFiltersRedfish must not run in parallel: the redfish filters package
-// holds process-wide state.
+// Not parallel: the redfish filters package holds process-wide state.
 func TestWatchFiltersRedfish(t *testing.T) {
 	tests := []struct {
 		name string
-		// fileContent is written to filters_redfish.yaml before the watch is registered.
-		// When nil, no file is created.
+		// nil creates no file.
 		fileContent *string
-		// fileUpdate, if set, is written to filters_redfish.yaml after the
-		// watch is registered to exercise live reload.
-		fileUpdate string
-		wantErr    string
-		wantRoutes []string
-		wantEmpty  bool
-		// wantWarnCalled reports whether the warnEmpty callback must have been
-		// invoked by the initial (synchronous) load.
-		wantWarnCalled bool
+		// fileUpdate is written after the watch is registered.
+		fileUpdate        string
+		wantErr           string
+		wantRoutes        []string
+		wantEmpty         bool
+		wantIsEmptyCalled bool
 	}{
 		{
 			name:      "missing file is not an error and loads no rules",
 			wantEmpty: true,
 		},
 		{
-			name:           "valid file loads the rules",
-			fileContent:    new(testFilterMetrics),
-			wantRoutes:     []string{testFilterMetricsRoute},
-			wantWarnCalled: true,
+			name:              "valid file loads the rules",
+			fileContent:       new(testFilterMetrics),
+			wantRoutes:        []string{testFilterMetricsRoute},
+			wantIsEmptyCalled: true,
 		},
 		{
-			name:           "file change reloads the rules",
-			fileContent:    new(testFilterMetrics),
-			fileUpdate:     testFilterMains,
-			wantRoutes:     []string{testFilterMainsRoute},
-			wantWarnCalled: true,
+			name:              "file change reloads the rules",
+			fileContent:       new(testFilterMetrics),
+			fileUpdate:        testFilterMains,
+			wantRoutes:        []string{testFilterMainsRoute},
+			wantIsEmptyCalled: true,
 		},
 		{
 			name:        "invalid yaml is rejected",
@@ -117,15 +112,12 @@ func TestWatchFiltersRedfish(t *testing.T) {
 				require.NoError(t, os.WriteFile(file, []byte(*tt.fileContent), 0o600))
 			}
 
-			var warnCalled atomic.Bool
+			isEmpty, isEmptyCalled := recordCalls(redfish.IsEmpty)
 
-			err := watchFilters(file, redfish.Update, func(f string) {
-				assert.Equal(t, file, f)
-				warnCalled.Store(true)
-			})
+			err := watchFilters(file, redfish.Update, isEmpty)
 
 			checkErr(t, tt.wantErr, err)
-			assert.Equal(t, tt.wantWarnCalled, warnCalled.Load())
+			assert.Equal(t, tt.wantIsEmptyCalled, isEmptyCalled.Load())
 
 			if tt.fileUpdate != "" {
 				require.NoError(t, os.WriteFile(file, []byte(tt.fileUpdate), 0o600))
@@ -158,55 +150,49 @@ const (
 	testSnmpKey = "pdu3PhkWhAgg"
 )
 
-// TestWatchFiltersSnmp must not run in parallel: the snmp filters package
-// holds process-wide state.
+// Not parallel: the snmp filters package holds process-wide state.
 func TestWatchFiltersSnmp(t *testing.T) {
 	tests := []struct {
 		name string
-		// fileContent is written to filters_snmp.yaml before the watch is
-		// registered. When nil, no file is created.
+		// nil creates no file.
 		fileContent *string
-		// fileUpdate, if set, is written to filters_snmp.yaml after the watch
-		// is registered to exercise live reload.
+		// fileUpdate is written after the watch is registered.
 		fileUpdate string
 		wantErr    string
-		// wantKey is the key testSnmpKey must be translated to by snmp.Apply.
-		wantKey   string
-		wantEmpty bool
-		// wantWarnCalled reports whether the warnEmpty callback must have been
-		// invoked by the initial (synchronous) load.
-		wantWarnCalled bool
+		// wantKey is what testSnmpKey translates to.
+		wantKey           string
+		wantEmpty         bool
+		wantIsEmptyCalled bool
 	}{
 		{
 			name:      "missing file is not an error and loads no rules",
 			wantEmpty: true,
 		},
 		{
-			name:           "empty document (chart default) loads no rules",
-			fileContent:    new("{}\n"),
-			wantEmpty:      true,
-			wantWarnCalled: true,
+			name:              "empty document (chart default) loads no rules",
+			fileContent:       new("{}\n"),
+			wantEmpty:         true,
+			wantIsEmptyCalled: true,
 		},
 		{
-			name:           "valid file loads the rules",
-			fileContent:    new(testSnmpRenameA),
-			wantKey:        "pdu_energy_kwh_total",
-			wantWarnCalled: true,
+			name:              "valid file loads the rules",
+			fileContent:       new(testSnmpRenameA),
+			wantKey:           "pdu_energy_kwh_total",
+			wantIsEmptyCalled: true,
 		},
 		{
-			name:           "file change reloads the rules",
-			fileContent:    new(testSnmpRenameA),
-			fileUpdate:     testSnmpRenameB,
-			wantKey:        "pdu_energy_total",
-			wantWarnCalled: true,
+			name:              "file change reloads the rules",
+			fileContent:       new(testSnmpRenameA),
+			fileUpdate:        testSnmpRenameB,
+			wantKey:           "pdu_energy_total",
+			wantIsEmptyCalled: true,
 		},
 		{
-			// Guards against rendering the SNMP layer with the redfish-style
-			// "filters" wrapper: the document is flat, so wrapped rules are ignored.
-			name:           "rules wrapped under a filters key are ignored",
-			fileContent:    new("filters:\n  " + testSnmpRenameA),
-			wantEmpty:      true,
-			wantWarnCalled: true,
+			// The SNMP document is flat; a redfish-style wrapper must not load rules.
+			name:              "rules wrapped under a filters key are ignored",
+			fileContent:       new("filters:\n  " + testSnmpRenameA),
+			wantEmpty:         true,
+			wantIsEmptyCalled: true,
 		},
 		{
 			name:        "invalid yaml is rejected",
@@ -225,15 +211,12 @@ func TestWatchFiltersSnmp(t *testing.T) {
 				require.NoError(t, os.WriteFile(file, []byte(*tt.fileContent), 0o600))
 			}
 
-			var warnCalled atomic.Bool
+			isEmpty, isEmptyCalled := recordCalls(snmp.IsEmpty)
 
-			err := watchFilters(file, snmp.Update, func(f string) {
-				assert.Equal(t, file, f)
-				warnCalled.Store(true)
-			})
+			err := watchFilters(file, snmp.Update, isEmpty)
 
 			checkErr(t, tt.wantErr, err)
-			assert.Equal(t, tt.wantWarnCalled, warnCalled.Load())
+			assert.Equal(t, tt.wantIsEmptyCalled, isEmptyCalled.Load())
 
 			if tt.fileUpdate != "" {
 				require.NoError(t, os.WriteFile(file, []byte(tt.fileUpdate), 0o600))
@@ -254,4 +237,14 @@ func TestWatchFiltersSnmp(t *testing.T) {
 			}, 2*time.Second, 50*time.Millisecond, "snmp filters were not loaded from %q", file)
 		})
 	}
+}
+
+func recordCalls(isEmpty func() bool) (func() bool, *atomic.Bool) {
+	called := &atomic.Bool{}
+
+	return func() bool {
+		called.Store(true)
+
+		return isEmpty()
+	}, called
 }

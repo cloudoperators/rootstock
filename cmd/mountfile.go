@@ -21,20 +21,11 @@ const (
 	logKeyFile = "file"
 	logKeyID   = "changeID"
 
-	// When a file is rewritten (e.g. via [os.WriteFile]), it is first truncated
-	// and then written. fsnotify can deliver a Write event while the file is
-	// momentarily empty. To avoid forwarding this transient empty state as a
-	// real change, an empty read is re-read a few times before being accepted.
-	// A genuinely empty file stays empty across all attempts and is forwarded.
 	emptyReadRetries  = 5
 	emptyReadInterval = 20 * time.Millisecond
 )
 
-// InitFileConfig registers a live-reloading configuration from the given filePath.
-//
-// When the registered file changes, the provided updateFunc is called with the
-// latest content of the configuration file.
-// The updateFunc is also called once during the initialisation.
+// InitFileConfig calls updateFunc with the file content once and again on every content change.
 func InitFileConfig(
 	filePath string, updateFunc func(content []byte) error,
 ) error {
@@ -58,7 +49,7 @@ func InitFileConfig(
 	update := func() error {
 		content, err := readConfigContent(filePath)
 		if err != nil {
-			return fmt.Errorf("failed to read config file %q - %w", filePath, err)
+			return fmt.Errorf("failed to read config file %q: %w", filePath, err)
 		}
 
 		mu.Lock()
@@ -69,7 +60,7 @@ func InitFileConfig(
 		}
 
 		if err := updateFunc(content); err != nil {
-			return fmt.Errorf("failed to update clients on config file change - %w", err)
+			return fmt.Errorf("failed to apply config file change: %w", err)
 		}
 
 		lastContent = content
@@ -83,11 +74,7 @@ func InitFileConfig(
 	return update()
 }
 
-// readConfigContent reads the file at filePath. When a rewrite truncates the
-// file, a Write event can arrive while the file is momentarily empty. To avoid
-// treating that transient empty state as a real change, an empty read is
-// retried a few times; if content appears it is returned, otherwise the file
-// is accepted as genuinely empty.
+// readConfigContent retries empty reads, since a rewrite truncates the file before writing it.
 func readConfigContent(filePath string) ([]byte, error) {
 	content, err := os.ReadFile(filePath)
 	if err != nil {
