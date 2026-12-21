@@ -67,16 +67,16 @@ credentials map (this is the file rootstock mounts and watches):
 ```bash
 kubectl create secret generic rootstock-redfish -n <org-namespace> \
   --from-literal=redfish_pdus.yaml='pdu1: {username: redfish, password: <password>}'
-# or edit + apply k8s_configuration/greenhouse-test/redfish-secret.yaml
+# or edit + apply hack/greenhouse/testdata/redfish-secret.yaml
 ```
 
 ## Step 4 — Create the Plugin
 
-Edit `k8s_configuration/greenhouse-test/plugin.yaml` and replace
+Edit `hack/greenhouse/testdata/plugin.yaml` and replace
 `PLACEHOLDER_ORG_NAMESPACE` and `PLACEHOLDER_CLUSTER_NAME`, then:
 
 ```bash
-kubectl apply -f k8s_configuration/greenhouse-test/plugin.yaml
+kubectl apply -f hack/greenhouse/testdata/plugin.yaml
 ```
 
 Note the `image.pullPolicy: Never` optionValue — this is what makes the local

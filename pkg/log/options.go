@@ -5,44 +5,64 @@
 package log
 
 import (
+	"os"
+	"time"
+
 	"go.uber.org/zap/zapcore"
 )
 
-type Option func(*loggerOptions)
-
-// With sets multiple options for the logger.
-func With(
-	l Level,
-	name string,
-	timeFormat string,
-	textFormat bool,
-	addCaller bool,
-	addStacktrace bool,
-	infoTarget, errorTarget WriteSyncer,
-	addTargets ...WriteSyncer,
-) Option {
-	at := make([]zapcore.WriteSyncer, 0, len(addTargets))
-	for _, t := range addTargets {
-		at = append(at, t)
-	}
-
-	return func(o *loggerOptions) {
-		o.level = zapcore.Level(l)
-		o.name = name
-		o.timeFormat = timeFormat
-		o.jsonFormat = !textFormat
-		o.addCaller = addCaller
-		o.addStacktrace = addStacktrace
-		o.infoTarget = infoTarget
-		o.errTarget = errorTarget
-		o.addTarget = at
-	}
+// WriteSyncer is an [io.Writer] that can flush buffered data, e.g. *[os.File].
+type WriteSyncer interface {
+	zapcore.WriteSyncer
 }
 
-// WithLevel sets the log level.
+// Option configures a logger.
+type Option func(*loggerOptions)
+
+type loggerOptions struct {
+	level         zapcore.Level
+	name          string
+	timeFormat    string
+	jsonFormat    bool
+	addCaller     bool
+	callerOffset  int
+	addStacktrace bool
+	infoTarget    zapcore.WriteSyncer
+	errTarget     zapcore.WriteSyncer
+	addTarget     []zapcore.WriteSyncer
+}
+
+var defaultOptions = loggerOptions{
+	level:         zapcore.InfoLevel,
+	name:          "default",
+	timeFormat:    time.RFC3339,
+	jsonFormat:    true,
+	addCaller:     true,
+	addStacktrace: true,
+	infoTarget:    os.Stdout,
+	errTarget:     os.Stderr,
+}
+
+func applyOptions(options []Option) *loggerOptions {
+	o := defaultOptions.deepCopy()
+	for _, option := range options {
+		option(o)
+	}
+
+	return o
+}
+
+func (o *loggerOptions) deepCopy() *loggerOptions {
+	r := *o
+	r.addTarget = append([]zapcore.WriteSyncer(nil), o.addTarget...)
+
+	return &r
+}
+
+// WithLevel sets the log level by name or numeric value.
 func WithLevel(l string) Option {
 	return func(o *loggerOptions) {
-		o.level = zapcore.Level(ToLevel(l))
+		o.level = zapcore.Level(toLevel(l))
 	}
 }
 
@@ -53,69 +73,56 @@ func WithName(name string) Option {
 	}
 }
 
-// WithTimeFormat sets the time format.
-func WithTimeFormat(format string) Option {
+// WithTimeFormat sets the time layout.
+func WithTimeFormat(layout string) Option {
 	return func(o *loggerOptions) {
-		o.timeFormat = format
+		o.timeFormat = layout
 	}
 }
 
-// WithTextFormat sets the log format to text (default is json).
-func WithTextFormat() Option {
+// WithFormat selects "json" or "text" output; anything else means json.
+func WithFormat(f string) Option {
 	return func(o *loggerOptions) {
-		o.jsonFormat = false
+		o.jsonFormat = format(f) != formatText
 	}
 }
 
-func WithFormat(format string) Option {
-	return func(o *loggerOptions) {
-		switch Format(format) {
-		case TextFormat:
-			o.jsonFormat = false
-		case JSONFormat:
-			o.jsonFormat = true
-		default:
-			o.jsonFormat = true // Default to JSON format
-		}
-	}
-}
-
-// WithoutCaller removes the caller.
+// WithoutCaller omits the caller attribute.
 func WithoutCaller() Option {
 	return func(o *loggerOptions) {
 		o.addCaller = false
 	}
 }
 
-// SetStacktrace sets the stacktrace.
+// SetStacktrace toggles stacktraces.
 func SetStacktrace(enabled bool) Option {
 	return func(o *loggerOptions) {
 		o.addStacktrace = enabled
 	}
 }
 
-// WithCallerOffset sets the callstack offset for the caller field in log output.
+// WithCallerOffset skips i additional frames when resolving the caller, for wrapping loggers.
 func WithCallerOffset(i int) Option {
 	return func(o *loggerOptions) {
 		o.callerOffset = i
 	}
 }
 
-// WithInfoTarget sets the info target.
+// WithInfoTarget sets the target for entries below error level.
 func WithInfoTarget(target WriteSyncer) Option {
 	return func(o *loggerOptions) {
 		o.infoTarget = target
 	}
 }
 
-// WithErrorTarget sets the error target.
+// WithErrorTarget sets the target for error entries.
 func WithErrorTarget(target WriteSyncer) Option {
 	return func(o *loggerOptions) {
 		o.errTarget = target
 	}
 }
 
-// WithAdditionalTargets sets additional log targets.
+// WithAdditionalTargets sets targets that receive all entries.
 func WithAdditionalTargets(targets ...WriteSyncer) Option {
 	at := make([]zapcore.WriteSyncer, 0, len(targets))
 	for _, t := range targets {

@@ -54,16 +54,16 @@ die()       { log_error "$*"; exit 1; }
 #     features such as pipes, redirects, and command substitution.
 #       _exec "kubectl get pods | grep rootstock >/dev/null 2>&1"
 _exec() {
-    local status=0
+    local __status=0
     log_debug "exec: $*"
     if [[ "$#" -eq 1 ]]; then
-        bash -c "$1" || status=$?
+        bash -c "$1" || __status=$?
     else
-        "$@" || status=$?
+        "$@" || __status=$?
     fi
-    if [[ "${status}" -ne 0 ]]; then
-        log_error "command failed (exit ${status}): ${RED}$*${NC}"
-        return "${status}"
+    if [[ "${__status}" -ne 0 ]]; then
+        log_error "command failed (exit ${__status}): ${RED}$*${NC}"
+        return "${__status}"
     fi
 }
 

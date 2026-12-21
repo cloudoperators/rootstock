@@ -21,6 +21,8 @@ VERSION ?= $(shell sed -n 's/^version:[[:space:]]*//p' VERSION.yaml)
 # Greenhouse derives RFC 1123 (lowercase-only) Kubernetes object names.
 USER_LC ?= $(shell printf '%s' '$(USER)' | tr '[:upper:]' '[:lower:]')
 IMAGE   ?= ghcr.io/cloudoperators/rootstock:0.0.0-dev-$(USER_LC)
+GHCR_OWNER   ?= cloudoperators
+GHCR_PACKAGE ?= rootstock
 
 # Integration test mockup server
 # Requires pdu-mockup data at testdata/pdu-mockup (already added to the repo).
@@ -36,13 +38,13 @@ MOCKUP_CONTAINER := redfish-mockup
 				coverage-report \
 				lint lint-go lint-md lint-shell lint-helm \
 				scan \
-				docker-build \
+				docker-build ghcr-cleanup \
         kind-up kind-deploy kind-% \
         helm-template helm-release\
 				generate generate-changelog generate-version \
 				get-version test-changelog \
 				automerge-check \
-				greenhouse-create greenhouse-start-plugin greenhouse-delete \
+				greenhouse-create greenhouse-plugin greenhouse-plugin-delete greenhouse-plugin-full greenhouse-plugin-with-snmp greenhouse-up greenhouse-delete \
 				help
 
 # Build
@@ -75,6 +77,12 @@ docker-build: ## Build the container image for rootstock
 		-t ${IMAGE} \
 		-f Dockerfile \
 		.
+
+# Token needs read:packages,delete:packages (gh auth refresh -s read:packages,delete:packages).
+ghcr-cleanup: ## Delete GHCR image versions, e.g. ARGS="--delete-tag pr-120 --dry-run"
+	@OWNER=$(GHCR_OWNER) PACKAGE=$(GHCR_PACKAGE) \
+		GH_TOKEN="$${GH_TOKEN:-$$(gh auth token)}" \
+		hack/ghcr_cleanup.sh $(ARGS)
 
 # Tests
 
@@ -194,22 +202,28 @@ kind-%: ## Execute command $* for the kind cluster - commands: [create, delete, 
 # Local Greenhouse-in-kind environment
 # Requires: docker, kind, kubectl, helm, yq, go, git, jq
 #
-# greenhouse-create:       bootstrap admin+remote clusters, zot registry, demo org
-# greenhouse-plugin: 			 package+push chart, apply PluginDefinition, assert READY
-# greenhouse-delete:       delete clusters, registry, and workdir
+# greenhouse-create:              bootstrap admin+remote clusters, zot registry, demo org
+# greenhouse-plugin:              package+push chart, apply PluginDefinition, assert READY
+# greenhouse-plugin-full:         full deployment with SNMP exporter enabled
+# greenhouse-plugin-with-snmp:    alias for greenhouse-plugin-full
+# greenhouse-delete:              delete clusters, registry, and workdir
 # ---------------------------------------------------------------------------
 
 greenhouse-create: ## Bootstrap a local Greenhouse-in-kind environment
 	@hack/greenhouse/control.sh create
 
-greenhouse-plugin: ## Start the rootstock Plugin in Greenhouse dev env
+greenhouse-plugin: ## Start the rootstock PluginDefinition (no deployment)
 	@hack/greenhouse/plugin_control.sh create
 
 greenhouse-plugin-delete: ## Delete the rootstock Plugin in Greenhouse dev env
 	@hack/greenhouse/plugin_control.sh delete
 
-greenhouse-plugin-full: ## Start the rootstock Plugin with full deployment verification
+greenhouse-plugin-full: ## Deploy rootstock Plugin with SNMP exporter (full E2E)
 	@hack/greenhouse/plugin_control.sh create --with-plugin
+
+greenhouse-plugin-with-snmp: greenhouse-plugin-full ## Alias: Deploy rootstock with SNMP exporter
+
+greenhouse-up: greenhouse-create greenhouse-plugin-full ## Bootstrap Greenhouse and deploy rootstock with SNMP
 
 greenhouse-delete: ## Tear down the local Greenhouse-in-kind environment
 	@hack/greenhouse/control.sh delete

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sync"
@@ -46,7 +47,11 @@ type Server interface {
 }
 
 func New(
-	port int, logger log.MinInterface, credentials map[string]PDUCredentials, scrapeTimeout time.Duration,
+	port int,
+	logger log.MinInterface,
+	credentials map[string]PDUCredentials,
+	scrapeTimeout time.Duration,
+	snmpExporterURL string,
 ) Server {
 	s := &server{
 		server: &http.Server{
@@ -55,9 +60,10 @@ func New(
 			WriteTimeout:      serverTimeout,
 			IdleTimeout:       serverTimeout,
 		},
-		log:           logger,
-		credentials:   credentials,
-		scrapeTimeout: scrapeTimeout,
+		log:             logger,
+		credentials:     credentials,
+		scrapeTimeout:   scrapeTimeout,
+		snmpExporterURL: snmpExporterURL,
 	}
 
 	r := chi.NewRouter()
@@ -77,11 +83,12 @@ func New(
 }
 
 type server struct {
-	server        *http.Server
-	log           log.MinInterface
-	wg            sync.WaitGroup
-	credentials   map[string]PDUCredentials
-	scrapeTimeout time.Duration
+	server          *http.Server
+	log             log.MinInterface
+	wg              sync.WaitGroup
+	credentials     map[string]PDUCredentials
+	scrapeTimeout   time.Duration
+	snmpExporterURL string
 }
 
 func (s *server) ListenAndServe() {
@@ -130,6 +137,14 @@ func (s *server) probeHandler() http.HandlerFunc {
 			return
 		}
 
+		// If a module param is present, proxy to the separately-deployed SNMP exporter.
+		if module := req.URL.Query().Get("module"); module != "" {
+			s.log.Info("probing snmp target", "target", target, "module", module)
+			s.probeSNMP(w, req, target, module)
+
+			return
+		}
+
 		// Read PDU ID from "labels" query parameter
 		pduID := req.URL.Query().Get("labels")
 		if pduID == "" {
@@ -140,57 +155,114 @@ func (s *server) probeHandler() http.HandlerFunc {
 		}
 
 		s.log.Info("probing target", "target", target, "pduID", pduID)
+		s.probeRedfish(w, req, target, pduID)
+	}
+}
 
-		creds, ok := s.credentials[pduID]
-		if !ok {
-			http.Error(w, fmt.Sprintf("no credentials configured for PDU %q", pduID), http.StatusBadRequest)
-			s.log.Warn("no credentials configured for PDU", "pduID", pduID)
+// probeRedfish collects metrics from a Redfish PDU at target using the
+// credentials configured for pduID and writes them in Prometheus text format.
+func (s *server) probeRedfish(w http.ResponseWriter, req *http.Request, target, pduID string) {
+	creds, ok := s.credentials[pduID]
+	if !ok {
+		http.Error(w, fmt.Sprintf("no credentials configured for PDU %q", pduID), http.StatusBadRequest)
+		s.log.Warn("no credentials configured for PDU", "pduID", pduID)
 
-			return
-		}
+		return
+	}
 
-		// Parse target URL
-		targetURL, err := url.Parse(target)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("invalid target URL: %v", err), http.StatusBadRequest)
-			s.log.Error("invalid target URL", "target", target, log.KeyError, err)
+	// Parse target URL
+	targetURL, err := url.Parse(target)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("invalid target URL: %v", err), http.StatusBadRequest)
+		s.log.Error("invalid target URL", "target", target, log.KeyError, err)
 
-			return
-		}
+		return
+	}
 
-		// Create redfish client with the PDU-specific credentials
-		redfishClient := redfish.NewClient(
-			targetURL,
-			s.log,
-			creds.Username,
-			creds.Password,
-			s.scrapeTimeout,
+	// Create redfish client with the PDU-specific credentials
+	redfishClient := redfish.NewClient(
+		targetURL,
+		s.log,
+		creds.Username,
+		creds.Password,
+		s.scrapeTimeout,
+	)
+
+	s.log.Info("Using PDU ID from labels parameter", "pduID", pduID)
+	// Create a temporary collector for this target
+	collector := prom.NewCollector(redfishClient, pduID)
+
+	// Create a temporary registry for this specific scrape
+	registry := prometheus.NewRegistry()
+
+	err = registry.Register(collector)
+	if err != nil {
+		http.Error(
+			w,
+			fmt.Sprintf("can not register prometheus collector: %v", err),
+			http.StatusInternalServerError,
 		)
+		s.log.Error("can not register prometheus collector", log.KeyError, err)
 
-		s.log.Info("Using PDU ID from labels parameter", "pduID", pduID)
-		// Create a temporary collector for this target
-		collector := prom.NewCollector(redfishClient, pduID)
+		return
+	}
 
-		// Create a temporary registry for this specific scrape
-		registry := prometheus.NewRegistry()
+	// Use promhttp to handle the metrics collection and formatting
+	h := promhttp.HandlerFor(registry, promhttp.HandlerOpts{
+		ErrorHandling: promhttp.ContinueOnError,
+	})
 
-		err = registry.Register(collector)
-		if err != nil {
-			http.Error(
-				w,
-				fmt.Sprintf("can not register prometheus collector: %v", err),
-				http.StatusInternalServerError,
-			)
-			s.log.Error("can not register prometheus collector", log.KeyError, err)
+	h.ServeHTTP(w, req)
+}
 
-			return
-		}
+// probeSNMP proxies the probe request for target and module to the
+// separately-deployed SNMP exporter and streams its response back.
+func (s *server) probeSNMP(w http.ResponseWriter, req *http.Request, target, module string) {
+	s.log.Info("proxying SNMP probe", "target", target, "module", module)
 
-		// Use promhttp to handle the metrics collection and formatting
-		h := promhttp.HandlerFor(registry, promhttp.HandlerOpts{
-			ErrorHandling: promhttp.ContinueOnError,
-		})
+	if s.snmpExporterURL == "" {
+		http.Error(w,
+			"SNMP exporter URL not configured (set --snmp-exporter-url or SNMP_EXPORTER_URL)",
+			http.StatusServiceUnavailable,
+		)
+		s.log.Warn("SNMP probe requested but snmp exporter URL not configured")
 
-		h.ServeHTTP(w, req)
+		return
+	}
+
+	snmpURL := fmt.Sprintf("%s/snmp?target=%s&module=%s",
+		s.snmpExporterURL,
+		url.QueryEscape(target),
+		url.QueryEscape(module),
+	)
+
+	ctx, cancel := context.WithTimeout(req.Context(), s.scrapeTimeout)
+	defer cancel()
+
+	proxyReq, err := http.NewRequestWithContext(ctx, http.MethodGet, snmpURL, http.NoBody)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("failed to build SNMP proxy request: %v", err), http.StatusInternalServerError)
+		s.log.Error("failed to build SNMP proxy request", log.KeyError, err)
+
+		return
+	}
+
+	resp, err := http.DefaultClient.Do(proxyReq)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("SNMP exporter request failed: %v", err), http.StatusBadGateway)
+		s.log.Error("SNMP exporter request failed", "url", snmpURL, log.KeyError, err)
+
+		return
+	}
+	defer resp.Body.Close()
+
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+
+	w.WriteHeader(resp.StatusCode)
+
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		s.log.Error("failed to copy SNMP response body", log.KeyError, err)
 	}
 }
