@@ -280,8 +280,8 @@ and this project adheres to
     [#206](https://github.com/cloudoperators/rootstock/pull/206)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-  - filters: Simplify redfish filter rules
-    [#210](https://github.com/cloudoperators/rootstock/pull/210)
+  - snmp: Simplify translation layer
+    [#211](https://github.com/cloudoperators/rootstock/pull/211)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
