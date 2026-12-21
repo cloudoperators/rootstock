@@ -45,7 +45,7 @@ and this project adheres to
     [#172](https://github.com/cloudoperators/rootstock/pull/172)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
-- 01-01-1970
+- 15-12-2026
   - snmp: Snmp filters configmap
     [#192](https://github.com/cloudoperators/rootstock/pull/192)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
@@ -218,6 +218,11 @@ and this project adheres to
     by [@blackhat-jan](https://github.com/blackhat-jan)
   - filters: Align naming for filters
     [#190](https://github.com/cloudoperators/rootstock/pull/190)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 21-12-2026
+  - tooling: Move greenhouse test yamls to hack folder
+    [#201](https://github.com/cloudoperators/rootstock/pull/201)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
