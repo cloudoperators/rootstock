@@ -174,7 +174,7 @@ func parseSelector(selector string) ([]string, error) {
 
 			started = false
 		default:
-			cur.WriteByte(c)
+			_ = cur.WriteByte(c) // strings.Builder never returns an error
 
 			started = true
 		}
