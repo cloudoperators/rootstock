@@ -276,6 +276,10 @@ and this project adheres to
     [#208](https://github.com/cloudoperators/rootstock/pull/208)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+  - snmp: Simplify translation layer
+    [#211](https://github.com/cloudoperators/rootstock/pull/211)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 0.2.0
 
