@@ -259,6 +259,11 @@ and this project adheres to
     [#215](https://github.com/cloudoperators/rootstock/pull/215)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 21-12-2026
+  - tooling: Move greenhouse test yamls to hack folder
+    [#201](https://github.com/cloudoperators/rootstock/pull/201)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 0.2.0
 
