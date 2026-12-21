@@ -16,59 +16,45 @@ const (
 	callerGroup = "caller"
 	funcKey     = "func"
 	fileKey     = "file"
-
-	callstackOffset = 6
 )
 
-type CallerHandler struct {
+// callerHandler renders the record's PC as a caller group.
+type callerHandler struct {
 	slog.Handler
-
-	addCaller bool
-	offset    int
 }
 
-// Handle adds contextual attributes to the record before calling the underlying
-// handler.
-//
 //nolint:gocritic // implements slog.Handler signature
-func (h *CallerHandler) Handle(ctx context.Context, r slog.Record) error {
-	if h.addCaller {
-		fileV, funcV := prepareCallerValues(callstackOffset + h.offset)
-
-		r.AddAttrs(slog.Group(
-			callerGroup,
-			slog.String(fileKey, fileV),
-			slog.String(funcKey, funcV),
-		))
+func (h *callerHandler) Handle(ctx context.Context, r slog.Record) error {
+	if r.PC != 0 {
+		r.AddAttrs(callerAttr(r.PC))
 	}
 
 	return h.Handler.Handle(ctx, r)
 }
 
-func prepareCallerValues(offset int) (fileValue, funcValue string) {
-	file, line, name := getCaller(0 + offset)
-	fileValue = fmt.Sprintf("%s/%s:%v",
-		filepath.Base(filepath.Dir(file)),
-		filepath.Base(file),
-		line,
-	)
-	funcValue = filepath.Base(name)
-
-	return fileValue, funcValue
+func (h *callerHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &callerHandler{Handler: h.Handler.WithAttrs(attrs)}
 }
 
-func getCaller(lvl int) (file string, line int, name string) {
-	var (
-		pc uintptr
-		ok bool
-	)
+func (h *callerHandler) WithGroup(name string) slog.Handler {
+	return &callerHandler{Handler: h.Handler.WithGroup(name)}
+}
 
-	pc, file, line, ok = runtime.Caller(lvl)
-	details := runtime.FuncForPC(pc)
+func callerAttr(pc uintptr) slog.Attr {
+	frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
 
-	if ok && details != nil {
-		return file, line, details.Name()
+	funcName := filepath.Base(frame.Function)
+	if frame.Function == "" {
+		funcName = "unknown"
 	}
 
-	return file, line, "unknown"
+	return slog.Group(
+		callerGroup,
+		slog.String(fileKey, fmt.Sprintf("%s/%s:%d",
+			filepath.Base(filepath.Dir(frame.File)),
+			filepath.Base(frame.File),
+			frame.Line,
+		)),
+		slog.String(funcKey, funcName),
+	)
 }

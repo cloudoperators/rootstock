@@ -145,11 +145,20 @@ and this project adheres to
     [#200](https://github.com/cloudoperators/rootstock/pull/200)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
-- 01-01-1970
+- 17-12-2026
   - changelog: Timestamp for commits from prs is not set yet
     [#205](https://github.com/cloudoperators/rootstock/pull/205)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - log: Correct caller reporting and trim exported api
+    [#207](https://github.com/cloudoperators/rootstock/pull/207)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - greenhouse: Add extra manifest to rootstock chart
+    [#197](https://github.com/cloudoperators/rootstock/pull/197)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### ⚙️ Miscellaneous
 
@@ -238,6 +247,11 @@ and this project adheres to
 - 17-12-2026
   - tooling: Ensure script conventions for various update scripts
     [#202](https://github.com/cloudoperators/rootstock/pull/202)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - actions: Condense workflow comments and scripts
+    [#215](https://github.com/cloudoperators/rootstock/pull/215)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
