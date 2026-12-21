@@ -268,6 +268,10 @@ and this project adheres to
     [#196](https://github.com/cloudoperators/rootstock/pull/196)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+  - version: Unexport internal helpers and keep version on failed init
+    [#208](https://github.com/cloudoperators/rootstock/pull/208)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ## 0.2.0
 
