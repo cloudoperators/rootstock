@@ -40,6 +40,11 @@ and this project adheres to
     [#189](https://github.com/cloudoperators/rootstock/pull/189)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 14-12-2026
+  - plugin: Snmp exporter plugin
+    [#172](https://github.com/cloudoperators/rootstock/pull/172)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
 
 ### 🐛 Bug Fixes
 
@@ -120,7 +125,7 @@ and this project adheres to
     [#186](https://github.com/cloudoperators/rootstock/pull/186)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
-- 01-01-1970
+- 14-12-2026
   - actions: Release workflow passes version to helm-release
     [#194](https://github.com/cloudoperators/rootstock/pull/194)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
@@ -208,6 +213,11 @@ and this project adheres to
     by [@blackhat-jan](https://github.com/blackhat-jan)
   - filters: Align naming for filters
     [#190](https://github.com/cloudoperators/rootstock/pull/190)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 21-12-2026
+  - renovate: Add greenhouse version
+    [#196](https://github.com/cloudoperators/rootstock/pull/196)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 
