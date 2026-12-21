@@ -50,6 +50,11 @@ and this project adheres to
     [#192](https://github.com/cloudoperators/rootstock/pull/192)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@idafurjes](https://github.com/idafurjes)
+- 17-12-2026
+  - Scraper implementation
+    [#204](https://github.com/cloudoperators/rootstock/pull/204)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@Frazia04](https://github.com/Frazia04)
 
 ### 🐛 Bug Fixes
 
@@ -135,6 +140,30 @@ and this project adheres to
     [#194](https://github.com/cloudoperators/rootstock/pull/194)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
+- 16-12-2026
+  - snmp: Add placeholder for snmp auths
+    [#200](https://github.com/cloudoperators/rootstock/pull/200)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+- 17-12-2026
+  - changelog: Timestamp for commits from prs is not set yet
+    [#205](https://github.com/cloudoperators/rootstock/pull/205)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - log: Correct caller reporting and trim exported api
+    [#207](https://github.com/cloudoperators/rootstock/pull/207)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+  - greenhouse: Add extra manifest to rootstock chart
+    [#197](https://github.com/cloudoperators/rootstock/pull/197)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@idafurjes](https://github.com/idafurjes)
+- 21-12-2026
+  - actions: Docker cleanup misses transient sha tags
+    [#195](https://github.com/cloudoperators/rootstock/pull/195)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
 
 ### ⚙️ Miscellaneous
 
@@ -212,7 +241,7 @@ and this project adheres to
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 - 10-12-2026
-  - manager: Typed protocol, manufacturer and *ScrapeJob
+  - manager: Typed protocol, manufacturer and \*ScrapeJob
     [#182](https://github.com/cloudoperators/rootstock/pull/182)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
@@ -220,9 +249,14 @@ and this project adheres to
     [#190](https://github.com/cloudoperators/rootstock/pull/190)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
-- 21-12-2026
-  - tooling: Move greenhouse test yamls to hack folder
-    [#201](https://github.com/cloudoperators/rootstock/pull/201)
+- 17-12-2026
+  - tooling: Ensure script conventions for various update scripts
+    [#202](https://github.com/cloudoperators/rootstock/pull/202)
+    ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
+    by [@blackhat-jan](https://github.com/blackhat-jan)
+- 18-12-2026
+  - actions: Condense workflow comments and scripts
+    [#215](https://github.com/cloudoperators/rootstock/pull/215)
     ([diff](https://github.com/cloudoperators/rootstock/compare/v0.2.0...v0.3.0))
     by [@blackhat-jan](https://github.com/blackhat-jan)
 

@@ -96,7 +96,7 @@ snmp:
   # Inline SNMP 'auths' map (credentials). The chart renders it into the
   # "<release>-snmp-auth" Secret unless rootstock.snmp.existingSecret is set,
   # in which case it is ignored. See rootstock.snmp.existingSecret.
-  auths: {}
+  auths: {public_v2: {community: changeThis, version: 2}}
 
   # SNMP exporter module definitions (the 'modules' section of the snmp_exporter
   # config). Rendered into the snmp-config ConfigMap as modules.yaml. These are
@@ -269,3 +269,5 @@ affinity: {}
 # Declared here so chart rendering does not fail when it is absent.
 global:
   greenhouse: {}
+
+extraManifests: []

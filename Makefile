@@ -21,6 +21,8 @@ VERSION ?= $(shell sed -n 's/^version:[[:space:]]*//p' VERSION.yaml)
 # Greenhouse derives RFC 1123 (lowercase-only) Kubernetes object names.
 USER_LC ?= $(shell printf '%s' '$(USER)' | tr '[:upper:]' '[:lower:]')
 IMAGE   ?= ghcr.io/cloudoperators/rootstock:0.0.0-dev-$(USER_LC)
+GHCR_OWNER   ?= cloudoperators
+GHCR_PACKAGE ?= rootstock
 
 # Integration test mockup server
 # Requires pdu-mockup data at testdata/pdu-mockup (already added to the repo).
@@ -36,7 +38,7 @@ MOCKUP_CONTAINER := redfish-mockup
 				coverage-report \
 				lint lint-go lint-md lint-shell lint-helm \
 				scan \
-				docker-build \
+				docker-build ghcr-cleanup \
         kind-up kind-deploy kind-% \
         helm-template helm-release\
 				generate generate-changelog generate-version \
@@ -75,6 +77,12 @@ docker-build: ## Build the container image for rootstock
 		-t ${IMAGE} \
 		-f Dockerfile \
 		.
+
+# Token needs read:packages,delete:packages (gh auth refresh -s read:packages,delete:packages).
+ghcr-cleanup: ## Delete GHCR image versions, e.g. ARGS="--delete-tag pr-120 --dry-run"
+	@OWNER=$(GHCR_OWNER) PACKAGE=$(GHCR_PACKAGE) \
+		GH_TOKEN="$${GH_TOKEN:-$$(gh auth token)}" \
+		hack/ghcr_cleanup.sh $(ARGS)
 
 # Tests
 
