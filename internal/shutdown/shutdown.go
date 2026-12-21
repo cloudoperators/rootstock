@@ -16,37 +16,37 @@ var (
 	cliCTX       context.Context
 	shutdownLock sync.Mutex
 
-	gracePeriod time.Duration = 1 * time.Second
+	gracePeriod = 1 * time.Second
 
-	// package-specific functions that should be called for graceful shutdown and
-	// log.Sync functions for additional loggers.
-	stopFuncs  []func()
-	stopAction = func(exitCode int) { os.Exit(exitCode) }
+	stopFuncs []func()
+	// exit is a variable so tests can avoid terminating the process.
+	exit = os.Exit
 )
 
-// init sets up a context that will be canceled on OS signals.
-//
-//nolint:gochecknoinits // shutdown is a global package and init is used to set up the context and signal handling.
+//nolint:gochecknoinits // the signal context must exist before any caller uses GetContext.
 func init() {
-	var stop context.CancelFunc
-	//nolint:fatcontext // this context is used globally to handle shutdown signals
-	cliCTX, stop = signal.NotifyContext(context.Background(),
+	var cancel context.CancelFunc
+	//nolint:fatcontext // process-wide context, assigned once.
+	cliCTX, cancel = newSignalContext()
+	stopFuncs = []func(){cancel}
+}
+
+func newSignalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(),
 		os.Interrupt,
 		syscall.SIGTERM,
 		syscall.SIGINT,
 		syscall.SIGQUIT,
 		syscall.SIGHUP,
 	)
-
-	stopFuncs = []func(){stop}
 }
 
+// GetContext returns the process-wide context, canceled on termination signals or StopNow.
 func GetContext() context.Context {
 	return cliCTX
 }
 
-// AddStopFunction adds a function to be called when the context is canceled.
-// The function will be called in the order they were added.
+// AddStopFunction registers f to run on StopNow, in registration order.
 func AddStopFunction(f func()) {
 	shutdownLock.Lock()
 	defer shutdownLock.Unlock()
@@ -54,21 +54,23 @@ func AddStopFunction(f func()) {
 	stopFuncs = append(stopFuncs, f)
 }
 
-// StopNowWith will invoke the stop function to cancel the context.
-// It will panic if stop is nil.
+// StopNowWith runs all stop functions, waits the grace period, then exits with exitCode.
 func StopNowWith(exitCode int) {
 	shutdownLock.Lock()
 	defer shutdownLock.Unlock()
 
+	runStopFuncs()
+	time.Sleep(gracePeriod)
+	exit(exitCode)
+}
+
+// StopNow is StopNowWith(1).
+func StopNow() {
+	StopNowWith(1)
+}
+
+func runStopFuncs() {
 	for _, f := range stopFuncs {
 		f()
 	}
-
-	time.Sleep(gracePeriod)
-
-	stopAction(exitCode)
-}
-
-func StopNow() {
-	StopNowWith(1)
 }
