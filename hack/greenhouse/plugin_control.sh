@@ -66,7 +66,7 @@ rootstock_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 chart_dir="${rootstock_root}/k8s_configuration/chart"
 chart_values="${chart_dir}/values.yaml"
 plugin_def="${rootstock_root}/k8s_configuration/plugindefinition.yaml"
-greenhouse_test_dir="${rootstock_root}/k8s_configuration/greenhouse-test"
+greenhouse_test_dir="${rootstock_root}/hack/greenhouse/testdata"
 workdir="${rootstock_root}/tmp/greenhouse/verify"
 # Local values file supplying the per-PDU Redfish access map (.redfish.access)
 # and, optionally, the SNMP exporter auths map (.snmp.auths; falls back

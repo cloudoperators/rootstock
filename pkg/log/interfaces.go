@@ -9,6 +9,7 @@ import (
 	"log/slog"
 )
 
+// MinInterface is the logging surface consumers should depend on.
 type MinInterface interface {
 	// Info logs with optional key-value pairs for additional information.
 	Info(msg string, args ...any)
@@ -24,9 +25,7 @@ type MinInterface interface {
 	LogAttrs(ctx context.Context, level slog.Level, msg string, attrs ...slog.Attr)
 }
 
-type ContextInterface interface {
-	MinInterface
-
+type contextInterface interface {
 	// InfoContext logs with context and optional key-value pairs for additional information.
 	InfoContext(ctx context.Context, msg string, args ...any)
 	// ErrorContext logs with context and optional key-value pairs for additional information.
@@ -37,9 +36,10 @@ type ContextInterface interface {
 	DebugContext(ctx context.Context, msg string, args ...any)
 }
 
+// FullInterface is the complete logger, including context-aware and derivation methods.
 type FullInterface interface {
 	MinInterface
-	ContextInterface
+	contextInterface
 
 	// Enabled checks if the logger is enabled for the given context and level.
 	Enabled(ctx context.Context, level slog.Level) bool
@@ -48,7 +48,7 @@ type FullInterface interface {
 	// With returns a new logger with the given key-value pairs.
 	With(args ...any) FullInterface
 	// WithGroup returns a new logger with the given group name.
-	WithGroup(name string) *slog.Logger
+	WithGroup(name string) FullInterface
 	// Sync flushes any buffered log entries to the underlying output.
 	Sync()
 	// New returns a child logger from the existing logger interface.
