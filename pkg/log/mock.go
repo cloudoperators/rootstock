@@ -12,32 +12,43 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
+// MockFullInterface is a logger that records its output for assertions in tests.
 type MockFullInterface interface {
 	FullInterface
-	MockReaders
+	mockReaders
 	// SortByType sorts the log entries by their type (DEBUG, ERROR, INFO, WARN).
 	SortByType()
-	// ReadByType returns all messages of the specified level.
+	// ReadByType returns all messages of the specified level; call SortByType first.
 	ReadByType(lvl Level) []string
-	// Contains checks if the log contains a message of the specified level.
+	// Contains checks if the log contains a message of the specified level; call SortByType first.
 	Contains(lvl Level, msg string) bool
 }
 
-func NewMockLogger(options ...Option) MockFullInterface {
-	logTarget := NewMockTarget()
-	options = append(options, WithInfoTarget(logTarget), WithErrorTarget(logTarget))
+type mockReaders interface {
+	// ReadAll returns all the data written to the logger.
+	ReadAll() []byte
+	// Read returns all the entries written to the logger as a slice of byte slices.
+	Read() [][]byte
+	// ReadAllString returns all the data written to the logger as a string.
+	ReadAllString() string
+	// ReadString returns all the entries written to the logger as a slice of strings.
+	ReadString() []string
+}
 
-	logger := New(options...)
+// NewMockLogger returns a logger writing all levels to an in-memory target.
+func NewMockLogger(options ...Option) MockFullInterface {
+	target := newMockTarget()
+	options = append(options, WithInfoTarget(target), WithErrorTarget(target))
 
 	return &mockLogger{
-		FullInterface: logger,
-		MockReaders:   logTarget,
+		FullInterface: New(options...),
+		mockReaders:   target,
 	}
 }
 
 type mockLogger struct {
 	FullInterface
-	MockReaders
+	mockReaders
 
 	debugMsg []string
 	errorMsg []string
@@ -90,43 +101,22 @@ func (m *mockLogger) Contains(lvl Level, msg string) bool {
 	return false
 }
 
-type MockReaders interface {
-	// ReadAll returns all the data written to the logger.
-	ReadAll() []byte
-	// Read returns all the entries written to the logger as a slice of byte slices.
-	Read() [][]byte
-	// ReadAllString returns all the data written to the logger as a string.
-	ReadAllString() string
-	// ReadString returns all the entries written to the logger as a slice of strings.
-	ReadString() []string
-}
-
-type MockTarget interface {
-	MockReaders
-	// Write writes data to the logger.
-	Write(p []byte) (n int, err error)
-	// Sync does nothing in this implementation.
-	Sync() error
-}
-
-func NewMockTarget() MockTarget {
-	return &testLogger{
-		data: make([][]byte, 0),
-		lock: sync.Mutex{},
-	}
-}
-
-type testLogger struct {
+// mockTarget is a thread-safe in-memory WriteSyncer.
+type mockTarget struct {
 	data [][]byte
 	lock sync.Mutex
 }
 
-func (l *testLogger) ReadAllString() string {
-	return string(l.ReadAll())
+func newMockTarget() *mockTarget {
+	return &mockTarget{data: make([][]byte, 0)}
 }
 
-func (l *testLogger) ReadString() []string {
-	all := l.Read()
+func (t *mockTarget) ReadAllString() string {
+	return string(t.ReadAll())
+}
+
+func (t *mockTarget) ReadString() []string {
+	all := t.Read()
 
 	res := make([]string, 0, len(all))
 	for _, entry := range all {
@@ -136,35 +126,31 @@ func (l *testLogger) ReadString() []string {
 	return res
 }
 
-func (l *testLogger) ReadAll() []byte {
-	return bytes.Join(l.Read(), []byte("\n"))
+func (t *mockTarget) ReadAll() []byte {
+	return bytes.Join(t.Read(), []byte("\n"))
 }
 
-func (l *testLogger) Read() [][]byte {
-	l.lock.Lock()
-	defer l.lock.Unlock()
+func (t *mockTarget) Read() [][]byte {
+	t.lock.Lock()
+	defer t.lock.Unlock()
 
-	res := make([][]byte, 0, len(l.data))
-	for _, entry := range l.data {
-		e := make([]byte, len(entry))
-		copy(e, entry)
-		res = append(res, e)
+	res := make([][]byte, 0, len(t.data))
+	for _, entry := range t.data {
+		res = append(res, bytes.Clone(entry))
 	}
 
 	return res
 }
 
-func (l *testLogger) Write(p []byte) (n int, err error) {
-	l.lock.Lock()
-	defer l.lock.Unlock()
+func (t *mockTarget) Write(p []byte) (n int, err error) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
 
-	entry := make([]byte, len(p))
-	copy(entry, p)
-	l.data = append(l.data, entry)
+	t.data = append(t.data, bytes.Clone(p))
 
 	return len(p), nil
 }
 
-func (*testLogger) Sync() error {
+func (*mockTarget) Sync() error {
 	return nil
 }

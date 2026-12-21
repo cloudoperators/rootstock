@@ -25,13 +25,7 @@ on:
       base_sha:
         type: string
         required: true
-      # Newline-separated list of repository-relative paths that the generator
-      # steps update in the base checkout and that are then copied onto, and
-      # committed to, the PR branch. These are the ONLY files this workflow is
-      # ever allowed to commit (enforced by a guard in the commit step). Every
-      # path must be relative, must not contain `..` components, and must not
-      # live under `.github/`. Blank lines and lines starting with `#` are
-      # ignored.
+      # Allow-list of relative paths to commit; no `..`, nothing under .github/.
       files:
         type: string
         required: false
@@ -40,14 +34,7 @@ on:
           VERSION.yaml
           k8s_configuration/chart/Chart.yaml
     secrets:
-      # Only the push token is needed. We intentionally do NOT use
-      # `secrets: inherit` from the caller: this job operates on an untrusted
-      # fork checkout, so high-value secrets (e.g. the GitHub App private key)
-      # must never be in scope here. The default GITHUB_TOKEN is sufficient:
-      # this workflow is constructed to ONLY ever commit and push the files
-      # listed in `inputs.files` (enforced by a guard in the commit step) and
-      # never touches files under .github/** (rejected by path validation), so
-      # the token's inability to push workflow changes is never exercised.
+      # No `secrets: inherit`: untrusted fork code must never see high-value secrets.
       token:
         required: true
 
@@ -59,13 +46,7 @@ jobs:
   changelog:
     runs-on: ubuntu-latest
     steps:
-      # 1) TRUSTED TOOLING — always from the HEAD of the default branch (main).
-      # Every executable we run (hack/*.sh, cliff.toml, prettier invocation) is
-      # taken ONLY from here, so a malicious fork can never inject code into
-      # this privileged job. We deliberately pin to `main` rather than
-      # inputs.base_sha: base_sha is PR-derived and, while it normally resolves
-      # to the base-branch tip, anchoring to `main` guarantees we always use the
-      # current trusted tooling on the default branch.
+      # All executed tooling comes from main only; base_sha is PR-derived.
       - name: Checkout tools from HEAD of main (trusted)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
         with:
@@ -73,11 +54,7 @@ jobs:
           ref: main
           path: main-tools
 
-      # 2a) REPO BASE — the base_sha checkout. This is the repository state the
-      # changelog/version are constructed FROM (git history + the CHANGELOG.md /
-      # VERSION.yaml / Chart.yaml base files). base_sha is a commit on main's
-      # history, but we still never execute anything out of this checkout; it is
-      # only read as git history and overwritten with regenerated files.
+      # Read-only history source for generation; nothing is executed from it.
       - name: Checkout base_sha (repo base to construct from)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
         with:
@@ -85,9 +62,7 @@ jobs:
           ref: ${{ inputs.base_sha }}
           path: base
 
-      # 2b) PR BRANCH — the UNTRUSTED head_ref checkout. This is the ref we
-      # ultimately commit/push the generated files (inputs.files) onto. We never execute
-      # any script, Makefile target, or tool config that lives in this checkout.
+      # Untrusted push target; nothing is executed from it.
       - name: Checkout head_ref (PR branch to commit to, untrusted)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
         with:
@@ -102,16 +77,13 @@ jobs:
         run: |
           set -euo pipefail
           version="${GIT_CLIFF_VERSION}"
-          wget "https://github.com/orhun/git-cliff/releases/download/v${version}/git-cliff-${version}-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/orhun/git-cliff/releases/download/v${version}"
+          wget "${url}/git-cliff-${version}-x86_64-unknown-linux-gnu.tar.gz"
           tar -xvzf git-cliff-*.tar.gz
           cd "git-cliff-${version}"
           sudo mv git-cliff /usr/local/bin/
 
-      # 3) + 4) Construct CHANGELOG.md and VERSION.yaml using the TOOLS FROM MAIN
-      # against the BASE_SHA repo. The generated files are written INTO the base
-      # checkout (via --repo-dir); the PR itself is injected as a virtual commit
-      # so the not-yet-existing squash-merge is reflected, and base_sha is the
-      # git-cliff range endpoint.
+      # The PR is injected as a virtual commit to reflect the pending squash-merge.
       - name: Construct CHANGELOG.md and VERSION.yaml (main tools, base_sha repo)
         env:
           PR_TITLE: ${{ inputs.pr_title }}
@@ -121,89 +93,62 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.token }}
           GITHUB_REPO: ${{ github.repository }}
           BASE_SHA: ${{ inputs.base_sha }}
-          # Absolute paths resolved from the workflow workspace.
           TOOLS_DIR: ${{ github.workspace }}/main-tools
           BASE_DIR: ${{ github.workspace }}/base
-          # Pinned so no checkout can influence which prettier runs.
+          # Pinned so no checkout can choose the prettier version.
           PRETTIER_VERSION: 3.10.1
         run: |
           set -euo pipefail
 
           PR_AUTHOR=$(gh api "repos/${GITHUB_REPO}/pulls/${PR_NUMBER}" --jq '.user.login')
 
+          trailers_fmt='PR-Number: %s\nPR-Url: %s\nPR-Author: %s'
           if [ -n "$PR_BODY" ]; then
-            commit_msg=$(printf '%s\n\n%s\n\nPR-Number: %s\nPR-Url: %s\nPR-Author: %s' "$PR_TITLE" "$PR_BODY" "$PR_NUMBER" "$PR_URL" "$PR_AUTHOR")
+            commit_msg=$(printf "%s\n\n%s\n\n${trailers_fmt}" \
+              "$PR_TITLE" "$PR_BODY" "$PR_NUMBER" "$PR_URL" "$PR_AUTHOR")
           else
-            commit_msg=$(printf '%s\n\nPR-Number: %s\nPR-Url: %s\nPR-Author: %s' "$PR_TITLE" "$PR_NUMBER" "$PR_URL" "$PR_AUTHOR")
+            commit_msg=$(printf "%s\n\n${trailers_fmt}" \
+              "$PR_TITLE" "$PR_NUMBER" "$PR_URL" "$PR_AUTHOR")
           fi
 
-          # Pin git-cliff to the trusted config from main so a fork-supplied
-          # cliff.toml (which can run arbitrary commands via postprocessors) is
-          # never used.
+          # A fork cliff.toml could run arbitrary commands via postprocessors.
           cliff_config="${TOOLS_DIR}/cliff.toml"
 
-          # CHANGELOG.md — generated into the base_sha checkout. The scripts are
-          # the ones from main (TOOLS_DIR); --repo-dir points them at the base
-          # repo so history is read there and CHANGELOG.md is written there.
           COMMIT_MSG="${commit_msg}" \
           "${TOOLS_DIR}/hack/update_changelog.sh" \
             --repo-dir "${BASE_DIR}" \
             --config "${cliff_config}" \
             --base-commit "${BASE_SHA}"
 
-          # VERSION.yaml (and the chart version) — same tools, same base repo,
-          # same range endpoint, and the SAME injected PR virtual commit
-          # (COMMIT_MSG) so the version bump reflects the incoming PR too
-          # (feat -> minor, breaking -> major) and stays consistent with the
-          # changelog entry generated above.
+          # Same virtual commit so the bump matches the changelog entry.
           COMMIT_MSG="${commit_msg}" \
           "${TOOLS_DIR}/hack/update_version.sh" \
             --repo-dir "${BASE_DIR}" \
             --config "${cliff_config}" \
             --base-commit "${BASE_SHA}"
 
-          # Format only the generated changelog using prettier. We must not let
-          # any checkout influence which prettier (or which plugins/config)
-          # runs, so we:
-          #   * pin an exact prettier version (no checkout-controlled range),
-          #   * invoke npx from the TOOLS dir so a fork-supplied
-          #     node_modules/package.json cannot shadow the install,
-          #   * disable config discovery (--no-config) so no fork .prettierrc
-          #     can load plugins or alter behavior (Prettier 3 only loads
-          #     plugins when a config or --plugin asks for them),
-          #   * pass the CHANGELOG by absolute path and pin all flags.
+          # Run from main tools with --no-config so no fork package.json or .prettierrc applies.
           ( cd "${TOOLS_DIR}" \
             && npx --yes "prettier@${PRETTIER_VERSION}" \
                  --no-config \
                  --prose-wrap always \
                  --write "${BASE_DIR}/CHANGELOG.md" )
 
-      # 5) Commit the generated files (inputs.files) to the PR branch. We copy
-      # ONLY the listed files from the base checkout into the untrusted
-      # PR-branch checkout and commit them there. This guarantees the pushed
-      # delta is exactly the listed files on top of the PR-branch tip — no base
-      # tree, no merge commit, nothing under .github/** — so the default
-      # GITHUB_TOKEN (which cannot push workflow-file changes) suffices.
+      # Push only the allow-listed files, so GITHUB_TOKEN never needs workflow scope.
       - name: Commit generated files to the PR branch
         working-directory: branch
         env:
           BASE_DIR: ${{ github.workspace }}/base
           GITHUB_HEAD_REF_LOCAL: ${{ inputs.head_ref }}
-          # Passed via env (never interpolated into the script) so the list
-          # cannot inject shell code.
+          # Via env, not interpolation, to prevent shell injection.
           FILES: ${{ inputs.files }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Parse and validate the allow-list. Each entry must be a plain
-          # repository-relative path: not absolute, no `.`/`..` components, and
-          # nothing under .github/ (the default GITHUB_TOKEN cannot push
-          # workflow changes, and this job must never touch them anyway).
           files=()
           while IFS= read -r line || [ -n "$line" ]; do
-            # Trim surrounding whitespace; skip blanks and comments.
             path="${line#"${line%%[![:space:]]*}"}"
             path="${path%"${path##*[![:space:]]}"}"
             [ -z "$path" ] && continue
@@ -225,8 +170,6 @@ jobs:
             exit 1
           fi
 
-          # Overlay ONLY the listed files from the base checkout onto the PR
-          # branch working tree.
           for path in "${files[@]}"; do
             src="${BASE_DIR}/${path}"
             if [ -L "$src" ] || [ ! -f "$src" ]; then
@@ -234,13 +177,12 @@ jobs:
               exit 1
             fi
 
-            # The PR branch is untrusted: refuse to write through a symlink at
-            # the destination or any of its parent directories, which could
-            # otherwise redirect the copy outside the intended path.
+            # A symlinked destination or parent could redirect the copy outside the repo.
             check="$path"
             while :; do
               if [ -L "$check" ]; then
-                echo "error: '${check}' is a symlink on the PR branch; refusing to write '${path}'" >&2
+                echo "error: '${check}' is a symlink on the PR branch;" \
+                  "refusing to write '${path}'" >&2
                 exit 1
               fi
               [ "$check" = "${check%/*}" ] && break
@@ -251,14 +193,9 @@ jobs:
             cp -- "$src" "$path"
           done
 
-          # Stage ONLY the files this workflow is allowed to change.
           git add -- "${files[@]}"
 
-          # Hard guard: abort if anything outside the allow-list is staged.
-          # `git add` with explicit paths already limits what is staged, but we
-          # verify the staged set defensively so a future change (or an
-          # unexpected working-tree state) can never sneak extra files into the
-          # pushed commit.
+          # Defensive: unexpected working-tree state must never leak extra files.
           staged=$(git diff --cached --name-only)
           unexpected=$(comm -23 \
             <(printf '%s\n' "$staged" | sed '/^$/d' | sort -u) \
@@ -270,14 +207,9 @@ jobs:
             exit 1
           fi
 
-          # Nothing staged means nothing changed — that is fine, just skip.
           git diff --cached --quiet && exit 0
 
           changed=$(git diff --cached --name-only | paste -sd ',' - | sed 's/,/, /g')
           git commit --signoff -m "chore: update ${changed} [skip ci]"
 
-          # Push exactly this one commit onto the remote PR branch. The local
-          # branch differs from the remote only by this single generated-files
-          # commit (we never merged anything in), so pushing the ref explicitly
-          # carries exactly that delta.
           git push origin "HEAD:${GITHUB_HEAD_REF_LOCAL}"
