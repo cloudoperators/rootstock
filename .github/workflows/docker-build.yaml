@@ -138,8 +138,10 @@ jobs:
         run: echo "${TAGS}" | xargs -I {} cosign sign --yes {}@${DIGEST}
 
   vulnerability-scan:
-    # Scans pull from the registry, so the image must be pushed.
-    if: inputs.push == 'true' && (inputs.release == 'true' || github.event_name == 'pull_request')
+    # Scans pull from the registry; non-release main pushes scan `latest` to keep a baseline for PR alerts.
+    if: >-
+      (inputs.push == 'true' && (inputs.release == 'true' || github.event_name == 'pull_request'))
+      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     permissions:
       contents: read
       packages: read
@@ -157,10 +159,18 @@ jobs:
 
       - name: get tag
         id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.number }}
+          RELEASE: ${{ inputs.release }}
+          SHA: ${{ github.sha }}
         run: |
-          tag=pr-${{ github.event.number }}
-          if ${{ inputs.release }}; then
-            tag=${{ github.sha }}
+          if [ "$RELEASE" = "true" ]; then
+            tag="$SHA"
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            tag="pr-${PR_NUMBER}"
+          else
+            tag="latest"
           fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
       - name: Run Trivy vulnerability scanner
@@ -178,3 +188,5 @@ jobs:
         if: always()
         with:
           sarif_file: trivy-results.sarif
+          # Fixed so PR and main share one configuration regardless of the caller workflow.
+          category: trivy-container-image
