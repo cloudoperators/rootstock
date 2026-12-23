@@ -122,23 +122,27 @@ func (s *server) Stop(ctx context.Context) {
 // served from the metric cache.
 func (s *server) probeHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Query().Get("module") == "" {
+			s.probeCache(w, req)
+
+			return
+		}
+
+		target := req.URL.Query().Get("target")
+		if target == "" {
+			http.Error(w, "target parameter is required", http.StatusBadRequest)
+			s.log.Warn("probe request missing target parameter")
+
+			return
+		}
+
 		// If a module param is present, proxy to the separately-deployed SNMP exporter.
 		if module := req.URL.Query().Get("module"); module != "" {
-			target := req.URL.Query().Get("target")
-			if target == "" {
-				http.Error(w, "target parameter is required", http.StatusBadRequest)
-				s.log.Warn("probe request missing target parameter")
-
-				return
-			}
-
 			s.log.Info("probing snmp target", "target", target, "module", module)
 			s.probeSNMP(w, req, target, module)
 
 			return
 		}
-
-		s.probeCache(w, req)
 	}
 }
 

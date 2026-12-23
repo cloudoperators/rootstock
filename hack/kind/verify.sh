@@ -49,11 +49,6 @@ PROBE_URL="http://localhost:${LOCAL_PORT}/probe"
 BODY="$(curl -sf "${PROBE_URL}")" \
     || die "/probe request failed"
 
-if [[ -z "${BODY}" ]]; then
-    log_warn "/probe returned no metrics: the metric cache is empty."
-    exit 0
-fi
-
 echo "----- /probe output (head) -----"
 echo "${BODY}" | head -n 20
 echo "--------------------------------"
