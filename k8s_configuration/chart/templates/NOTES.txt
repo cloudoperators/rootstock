@@ -33,7 +33,7 @@ To reach the exporter locally:
 
 Then query:
   curl http://localhost:{{ .Values.service.port }}/healthz
-  curl "http://localhost:{{ .Values.service.port }}/probe?target=<REDFISH_URL>&labels=<PDU_ID>"
+  curl http://localhost:{{ .Values.service.port }}/probe
 
 Run the chart's smoke test with:
   helm test {{ .Release.Name }} -n {{ .Release.Namespace }}

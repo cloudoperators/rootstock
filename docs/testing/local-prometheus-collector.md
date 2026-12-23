@@ -26,8 +26,7 @@ IDs "1" and "2"). The mock Redfish server returns values stored in the
 ## Accessing Services
 
 - **Rootstock server**: http://localhost:9220
-  - Probe endpoint:
-    http://localhost:9220/probe?target=http://localhost:8000&labels=1
+  - Probe endpoint: http://localhost:9220/probe
 - **Prometheus UI**: http://localhost:9090
 - **Redfish mockup**: http://localhost:8000
 

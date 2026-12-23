@@ -15,11 +15,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	prom "github.com/cloudoperators/rootstock/internal/collectors/prometheus"
-	"github.com/cloudoperators/rootstock/internal/redfish"
+	"github.com/cloudoperators/rootstock/internal/metric"
 	"github.com/cloudoperators/rootstock/internal/shutdown"
 	"github.com/cloudoperators/rootstock/pkg/log"
 )
@@ -33,12 +31,6 @@ const (
 	serverTimeout = 5 * time.Second
 )
 
-// PDUCredentials holds the username and password for a single PDU.
-type PDUCredentials struct {
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-}
-
 type Server interface {
 	// ListenAndServe starts the rest server
 	ListenAndServe()
@@ -49,7 +41,7 @@ type Server interface {
 func New(
 	port int,
 	logger log.MinInterface,
-	credentials map[string]PDUCredentials,
+	cache metric.Cache,
 	scrapeTimeout time.Duration,
 	snmpExporterURL string,
 ) Server {
@@ -61,7 +53,7 @@ func New(
 			IdleTimeout:       serverTimeout,
 		},
 		log:             logger,
-		credentials:     credentials,
+		cache:           cache,
 		scrapeTimeout:   scrapeTimeout,
 		snmpExporterURL: snmpExporterURL,
 	}
@@ -86,7 +78,7 @@ type server struct {
 	server          *http.Server
 	log             log.MinInterface
 	wg              sync.WaitGroup
-	credentials     map[string]PDUCredentials
+	cache           metric.Cache
 	scrapeTimeout   time.Duration
 	snmpExporterURL string
 }
@@ -125,10 +117,17 @@ func (s *server) Stop(ctx context.Context) {
 	s.wg.Wait()
 }
 
-// probeHandler creates an HTTP handler for the /probe endpoint that dynamically
-// probes PDUs based on the 'target' query parameter using Prometheus collector
+// probeHandler creates an HTTP handler for the /probe endpoint. Requests with a
+// 'module' query parameter are proxied to the SNMP exporter; all others are
+// served from the metric cache.
 func (s *server) probeHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Query().Get("module") == "" {
+			s.probeCache(w, req)
+
+			return
+		}
+
 		target := req.URL.Query().Get("target")
 		if target == "" {
 			http.Error(w, "target parameter is required", http.StatusBadRequest)
@@ -144,75 +143,7 @@ func (s *server) probeHandler() http.HandlerFunc {
 
 			return
 		}
-
-		// Read PDU ID from "labels" query parameter
-		pduID := req.URL.Query().Get("labels")
-		if pduID == "" {
-			http.Error(w, "labels parameter is required (must be the PDU ID)", http.StatusBadRequest)
-			s.log.Warn("probe request missing labels parameter (PDU ID)")
-
-			return
-		}
-
-		s.log.Info("probing target", "target", target, "pduID", pduID)
-		s.probeRedfish(w, req, target, pduID)
 	}
-}
-
-// probeRedfish collects metrics from a Redfish PDU at target using the
-// credentials configured for pduID and writes them in Prometheus text format.
-func (s *server) probeRedfish(w http.ResponseWriter, req *http.Request, target, pduID string) {
-	creds, ok := s.credentials[pduID]
-	if !ok {
-		http.Error(w, fmt.Sprintf("no credentials configured for PDU %q", pduID), http.StatusBadRequest)
-		s.log.Warn("no credentials configured for PDU", "pduID", pduID)
-
-		return
-	}
-
-	// Parse target URL
-	targetURL, err := url.Parse(target)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("invalid target URL: %v", err), http.StatusBadRequest)
-		s.log.Error("invalid target URL", "target", target, log.KeyError, err)
-
-		return
-	}
-
-	// Create redfish client with the PDU-specific credentials
-	redfishClient := redfish.NewClient(
-		targetURL,
-		s.log,
-		creds.Username,
-		creds.Password,
-		s.scrapeTimeout,
-	)
-
-	s.log.Info("Using PDU ID from labels parameter", "pduID", pduID)
-	// Create a temporary collector for this target
-	collector := prom.NewCollector(redfishClient, pduID)
-
-	// Create a temporary registry for this specific scrape
-	registry := prometheus.NewRegistry()
-
-	err = registry.Register(collector)
-	if err != nil {
-		http.Error(
-			w,
-			fmt.Sprintf("can not register prometheus collector: %v", err),
-			http.StatusInternalServerError,
-		)
-		s.log.Error("can not register prometheus collector", log.KeyError, err)
-
-		return
-	}
-
-	// Use promhttp to handle the metrics collection and formatting
-	h := promhttp.HandlerFor(registry, promhttp.HandlerOpts{
-		ErrorHandling: promhttp.ContinueOnError,
-	})
-
-	h.ServeHTTP(w, req)
 }
 
 // probeSNMP proxies the probe request for target and module to the

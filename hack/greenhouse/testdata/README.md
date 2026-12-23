@@ -94,12 +94,12 @@ kubectl -n rootstock get pod -l app.kubernetes.io/name=rootstock \
 # functional probe:
 kubectl -n rootstock port-forward svc/rootstock 9220:9220 &
 curl -s http://localhost:9220/healthz
-curl -s "http://localhost:9220/probe?target=<REDFISH_URL>&labels=1" | head
+curl -s http://localhost:9220/probe | head
 ```
 
-A reachable Redfish target is required for /probe. If none exists on this
-cluster, deploy the mockup (hack/kind/redfish-mockup.yaml + its image, imported
-the same way as the rootstock image) or point at a real PDU the pod can route
+/probe returns the metric cache. It stays empty until the scraper has scraped a
+reachable Redfish target: the mockup (hack/kind/redfish-mockup.yaml + its image,
+imported the same way as the rootstock image) or a real PDU the pod can route
 to.
 
 ## Fallback: prove the image without Greenhouse (plain helm)

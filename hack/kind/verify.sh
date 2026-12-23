@@ -13,8 +13,6 @@ NAMESPACE="${2:-rootstock}"
 RELEASE="${3:-rootstock}"
 CONTEXT="kind-${KIND_CLUSTER}"
 LOCAL_PORT="${LOCAL_PORT:-9220}"
-# The in-cluster Redfish mockup service (deployed by `make kind-mockup`).
-TARGET="${TARGET:-http://redfish-mockup.${NAMESPACE}.svc.cluster.local:8000}"
 
 log_info "Waiting for the rootstock deployment to be ready..."
 _exec kubectl --context "${CONTEXT}" -n "${NAMESPACE}" rollout status \
@@ -46,8 +44,8 @@ done
 curl -sf "http://localhost:${LOCAL_PORT}/healthz" >/dev/null \
     || die "/healthz never became ready"
 
-log_info "Scraping /probe against ${TARGET} ..."
-PROBE_URL="http://localhost:${LOCAL_PORT}/probe?target=${TARGET}&labels=1"
+log_info "Scraping /probe ..."
+PROBE_URL="http://localhost:${LOCAL_PORT}/probe"
 BODY="$(curl -sf "${PROBE_URL}")" \
     || die "/probe request failed"
 
