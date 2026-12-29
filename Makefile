@@ -44,6 +44,7 @@ MOCKUP_CONTAINER := redfish-mockup
 				generate generate-changelog generate-version \
 				get-version test-changelog \
 				automerge-check \
+				docs-dev docs-build \
 				greenhouse-create greenhouse-plugin greenhouse-plugin-delete greenhouse-plugin-full greenhouse-plugin-with-snmp greenhouse-up greenhouse-delete \
 				help
 
@@ -149,6 +150,13 @@ lint-helm: ## Lint the Helm chart
 
 lint: lint-go lint-md lint-shell lint-helm ## Run all linters (alias)
 	go mod tidy
+
+# Documentation
+docs-dev: ## Serve the docs website locally with live reload
+	cd website && npm install && npm run docs:dev
+
+docs-build: ## Build the static docs website to website/.vitepress/dist
+	cd website && npm ci && npm run docs:build
 
 # Release
 generate: ## run general all file generation
