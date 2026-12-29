@@ -1,0 +1,89 @@
+name: Deploy Docs to GitHub Pages
+
+# Manual only until GitHub Pages is enabled; then add:
+#   push: { branches: [main], tags: ['v*'], paths: ['website/**', '.github/workflows/deploy-docs.yaml'] }
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (v7)
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: website/.nvmrc
+          package-manager-cache: false
+
+      - name: Set documentation version
+        id: set-version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "${REF_TYPE}" == "tag" ]]; then
+            echo "version=${REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=main" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Build VitePress site
+        working-directory: website
+        run: npm run docs:build
+        env:
+          DOCS_VERSION: ${{ steps.set-version.outputs.version }}
+          PAGES_BASE: ${{ github.event.repository.name }}
+          DOCUMENTATION_REPOSITORY_URL: https://github.com/${{ github.repository }}
+
+      - name: Generate root redirect
+        id: root-redirect
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          out="${RUNNER_TEMP}/root-redirect"
+          mkdir -p "$out"
+          touch "$out/.nojekyll"
+          cat > "$out/index.html" <<EOF
+          <!DOCTYPE html>
+          <meta charset="utf-8">
+          <meta http-equiv="refresh" content="0; url=/${REPO_NAME}/main/">
+          <title>rootstock documentation</title>
+          <a href="/${REPO_NAME}/main/">Redirecting to the documentation…</a>
+          EOF
+          echo "path=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy versioned docs
+        uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+        with:
+          folder: website/.vitepress/dist
+          branch: gh-pages
+          target-folder: ${{ steps.set-version.outputs.version }}
+          force: false
+
+      - name: Deploy root redirect
+        uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+        with:
+          folder: ${{ steps.root-redirect.outputs.path }}
+          branch: gh-pages
+          target-folder: .
+          clean: false
+          force: false
